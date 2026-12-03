@@ -11,13 +11,14 @@ from hacklens.evaluation.solution_validator import (
 from hacklens.llm.groq_client import BudgetedGroqClient
 from hacklens.models.domain import SolutionProposal
 from hacklens.services.research_service import ResearchService
-from hacklens.ui.components import render_page_header
+from hacklens.ui.components import render_page_header, render_score_bar
 
 
 def render(service: ResearchService) -> None:
     render_page_header(
         "Solution Validator",
         "Submit candidate architectures, generate labeled AI hypotheses, and compare against prior art.",
+        eyebrow="ARCHITECTURE & NOVELTY",
     )
 
     problems = service.repo.list_problems()
@@ -82,7 +83,12 @@ def render(service: ResearchService) -> None:
         if rejections:
             st.error("**Risks / Rejection Flags:**\n" + "\n".join(f"- {r}" for r in rejections))
         for c in criteria:
-            st.markdown(f"- **{c.label}**: `{c.awarded_score} / {c.weight}` — {c.rationale}")
+            render_score_bar(
+                label=c.label,
+                score=float(c.awarded_score),
+                weight=int(c.weight),
+                note=c.rationale,
+            )
 
     existing_sols = service.repo.list_solutions(selected_pid)
     if existing_sols:

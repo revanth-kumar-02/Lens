@@ -12,8 +12,9 @@ from hacklens.ui.components import recommendation_badge, render_page_header
 
 def render(service: ResearchService) -> None:
     render_page_header(
-        "Competitive Analysis & Ranking",
+        "Competitive Analysis",
         "Evidence-backed shortlist, separate scorecards, rejection rationales, and exportable reports.",
+        eyebrow="FINAL RANKING & EXPORT",
     )
 
     runs = service.repo.list_runs(limit=20)

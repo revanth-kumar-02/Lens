@@ -1,0 +1,558 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Intelligence Overview — HackLens AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="21f2d09d36fc9202===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#A13A15',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#C2522B',
+        'on-primary-container': '#FFFFFF',
+        'secondary': '#88503D',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F5EDE3',
+        'on-secondary-container': '#57423B',
+        'background': '#FFF8F2',
+        'on-background': '#1F1B15',
+        'surface': '#FFF8F2',
+        'surface-dim': '#E1D9CF',
+        'surface-bright': '#FFFFFF',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#FBF2E8',
+        'surface-container': '#F5EDE3',
+        'surface-container-high': '#EFE7DD',
+        'surface-container-highest': '#EAE1D7',
+        'on-surface': '#1F1B15',
+        'surface-variant': '#F5EDE3',
+        'on-surface-variant': '#57423B',
+        'outline': '#635E56',
+        'outline-variant': '#E2D9CE',
+        'success': '#2E5A3E',
+        'on-success': '#FFFFFF',
+        'success-container': '#E6F0E9',
+        'on-success-container': '#1B3B27',
+        'warning': '#9A6315',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#F9EFE0',
+        'on-warning-container': '#5C3907',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFDAD6',
+        'on-error-container': '#93000A',
+        'inverse-surface': '#343029',
+        'inverse-on-surface': '#F8EFE5',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.75px', fontWeight: '500' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '500' }],
+        'display-md': ['36px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '500' }],
+        'display-md-mobile': ['28px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;700&amp;family=Crimson+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col lg:flex-row">
+    <!-- Mobile Header -->
+    <header class="lg:hidden flex items-center justify-between px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+        <span class="font-mono text-label-md uppercase tracking-wider text-on-surface font-semibold">HACKLENS AI</span>
+      </div>
+      <button type="button" onclick="document.getElementById(&#39;mobile-nav&#39;).classList.toggle(&#39;hidden&#39;)" aria-label="Toggle navigation" class="p-gutter-xs text-on-surface-variant hover:text-on-surface border border-outline-variant rounded-sm bg-surface-container-lowest">
+        <span class="material-symbols-outlined text-body-lg" aria-hidden="true">menu</span>
+      </button>
+    </header>
+
+    <!-- Persistent Left Sidebar -->
+    <aside id="mobile-nav" class="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 min-h-screen bg-surface-container-low border-r border-outline-variant justify-between">
+      <div>
+        <div class="px-gutter-lg pt-gutter-lg pb-gutter-md border-b border-outline-variant">
+          <div class="flex items-center gap-gutter-sm mb-gutter-xs">
+            <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+            <span class="font-mono text-label-md uppercase tracking-wider text-on-surface font-semibold">HACKLENS AI</span>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-variant">Discover. Investigate. Validate. Compete.</p>
+        </div>
+
+        <nav aria-label="Primary navigation" class="p-gutter-md">
+          <p class="font-mono text-label-sm uppercase text-outline px-gutter-sm mb-gutter-sm">Workspace</p>
+          <ul data-component-id="list-interactive" data-component-type="list" data-component-variant="interactive" class="flex flex-col gap-gutter-xs">
+            <li>
+              <a href="../overview/IntelligenceOverview.html" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm bg-surface-container-lowest text-on-surface border border-outline-variant">
+                <span class="material-symbols-outlined text-body-lg text-primary" aria-hidden="true">dashboard</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Overview</span>
+              </a>
+            </li>
+            <li>
+              <a href="../discovery-studio/DiscoveryStudio.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">explore</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Discovery Studio</span>
+              </a>
+            </li>
+            <li>
+              <a href="../investigation-monitor/InvestigationMonitor.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">monitoring</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Investigation Monitor</span>
+              </a>
+            </li>
+            <li>
+              <a href="../problem-explorer/ProblemExplorer.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">library_books</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Problem Explorer</span>
+              </a>
+            </li>
+            <li>
+              <a href="../solution-validator/SolutionValidator.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">fact_check</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Solution Validator</span>
+              </a>
+            </li>
+            <li>
+              <a href="../team-profile/TeamProfile.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">group</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Team Profile</span>
+              </a>
+            </li>
+            <li>
+              <a href="../competitive-analysis/CompetitiveAnalysis.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">compare_arrows</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Competitive Analysis</span>
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant">
+        <div class="px-gutter-sm py-gutter-xs flex items-center justify-between">
+          <div>
+            <p class="font-label text-label-md text-on-surface">Meridian Labs</p>
+            <p class="font-mono text-label-sm text-outline">4 members · Active</p>
+          </div>
+          <span class="w-2 h-2 rounded-full bg-success" aria-label="Workspace synced"></span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 min-w-0">
+      <div class="max-w-6xl mx-auto px-gutter-md sm:px-gutter-xl py-gutter-xl">
+        <!-- Top Utility Bar (State Switcher for Populated vs Empty State) -->
+        <div class="flex items-center justify-between pb-gutter-md mb-gutter-lg border-b border-outline-variant">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="font-mono text-label-sm uppercase text-primary" data-design-text-token="label-sm">RESEARCH INTELLIGENCE</span>
+            <span class="text-outline-variant">/</span>
+            <span class="font-mono text-label-sm uppercase text-outline">Climate AI Summit 2026</span>
+          </div>
+          <div class="flex items-center gap-gutter-xs bg-surface-container-low p-gutter-xs rounded-sm border border-outline-variant">
+            <button id="btn-populated" type="button" onclick="setDashboardMode(&#39;populated&#39;)" class="px-gutter-sm py-gutter-xs rounded-xs font-mono text-label-sm uppercase bg-surface-container-lowest text-on-surface border border-outline-variant">Active Runs</button>
+            <button id="btn-empty" type="button" onclick="setDashboardMode(&#39;empty&#39;)" class="px-gutter-sm py-gutter-xs rounded-xs font-mono text-label-sm uppercase text-on-surface-variant hover:text-on-surface">Empty State</button>
+          </div>
+        </div>
+
+        <!-- Editorial Header -->
+        <header class="flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-lg pb-gutter-xl border-b border-outline-variant">
+          <div class="max-w-2xl">
+            <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg" class="font-display text-display-lg-mobile sm:text-display-lg text-on-surface text-balance mb-gutter-sm">
+              Find the problem worth solving.
+            </h1>
+            <p data-component-id="typography-body" data-component-type="typography" data-component-variant="body" data-design-text-token="body-lg" class="font-body text-body-lg text-on-surface-variant text-pretty">
+              Discover opportunities, investigate existing solutions and validate your next hackathon idea.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-gutter-sm shrink-0">
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm bg-surface-container-lowest text-on-surface rounded-sm border border-outline-variant hover:bg-surface-container-low hover:border-outline transition-colors duration-state-change">
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Research History</span>
+            </button>
+            <a href="../discovery-studio/DiscoveryStudio.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm bg-primary text-on-primary rounded-sm border border-primary hover:bg-primary-container transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">add</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">New Discovery</span>
+            </a>
+          </div>
+        </header>
+
+        <!-- POPULATED VIEW -->
+        <div id="populated-view" class="flex flex-col gap-section pt-gutter-xl">
+          <!-- Four Compact Typographic Metrics with Fine Vertical Separators -->
+          <section aria-label="Research summary metrics" class="grid grid-cols-2 lg:grid-cols-4 border-b border-outline-variant pb-gutter-xl">
+            <div class="pr-gutter-lg pb-gutter-md lg:pb-0">
+              <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs" data-design-text-token="label-sm">Discovery Runs</p>
+              <p class="font-display text-display-md text-on-surface tabular-nums">03</p>
+              <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">2 active · 1 archived</p>
+            </div>
+            <div class="lg:border-l border-outline-variant lg:px-gutter-lg pb-gutter-md lg:pb-0">
+              <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs" data-design-text-token="label-sm">Problems Discovered</p>
+              <p class="font-display text-display-md text-on-surface tabular-nums">97</p>
+              <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">Across 14 subdomains</p>
+            </div>
+            <div class="lg:border-l border-outline-variant lg:px-gutter-lg pt-gutter-md lg:pt-0 border-t lg:border-t-0">
+              <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs" data-design-text-token="label-sm">Problems Evaluated</p>
+              <p class="font-display text-display-md text-on-surface tabular-nums">64</p>
+              <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">66% verification rate</p>
+            </div>
+            <div class="lg:border-l border-outline-variant lg:pl-gutter-lg pt-gutter-md lg:pt-0 border-t lg:border-t-0">
+              <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs" data-design-text-token="label-sm">Shortlisted Opportunities</p>
+              <p class="font-display text-display-md text-primary tabular-nums">07</p>
+              <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">High team capability fit</p>
+            </div>
+          </section>
+
+          <!-- Two-Column Main Research Section -->
+          <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
+            <!-- Left: Recent Research (8 cols) -->
+            <div class="lg:col-span-8 flex flex-col gap-gutter-md">
+              <div class="flex items-baseline justify-between">
+                <h2 class="font-headline text-headline-md text-on-surface">Recent Research</h2>
+                <a href="../investigation-monitor/InvestigationMonitor.html" class="font-mono text-label-sm uppercase text-primary hover:underline">Monitor runs</a>
+              </div>
+
+              <div class="bg-surface-container-lowest border border-outline-variant rounded">
+                <div class="hidden sm:grid sm:grid-cols-12 gap-gutter-md px-gutter-lg py-gutter-sm border-b border-outline-variant bg-surface-container-low">
+                  <span class="col-span-5 font-mono text-label-sm uppercase text-outline">Theme</span>
+                  <span class="col-span-2 font-mono text-label-sm uppercase text-outline">Status</span>
+                  <span class="col-span-2 font-mono text-label-sm uppercase text-outline text-right">Problems</span>
+                  <span class="col-span-3 font-mono text-label-sm uppercase text-outline text-right">Progress</span>
+                </div>
+
+                <ul data-component-id="list-two-line" data-component-type="list" data-component-variant="two-line" class="divide-y divide-outline-variant">
+                  <li class="grid grid-cols-1 sm:grid-cols-12 gap-gutter-md items-center px-gutter-lg py-gutter-md hover:bg-surface-container-low transition-colors duration-state-change">
+                    <div class="sm:col-span-5">
+                      <a href="../investigation-monitor/InvestigationMonitor.html" class="font-title text-title-md text-on-surface hover:text-primary transition-colors">Autonomous Grid Resilience &amp; Micro-Storage</a>
+                      <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">Last activity 18m ago</p>
+                    </div>
+                    <div class="sm:col-span-2">
+                      <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-xs bg-warning-container text-on-warning-container border border-outline-variant">
+                        <span class="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+                        <span class="font-mono text-label-sm uppercase" data-design-text-token="label-sm">Running</span>
+                      </span>
+                    </div>
+                    <div class="sm:col-span-2 sm:text-right font-mono text-mono-md text-on-surface tabular-nums">42</div>
+                    <div class="sm:col-span-3 flex items-center sm:justify-end gap-gutter-sm">
+                      <div class="w-24 h-1.5 bg-surface-container-high rounded-xs overflow-hidden">
+                        <div class="h-full bg-primary" style="width: 84%"></div>
+                      </div>
+                      <span class="font-mono text-label-sm text-on-surface-variant tabular-nums">84%</span>
+                    </div>
+                  </li>
+
+                  <li class="grid grid-cols-1 sm:grid-cols-12 gap-gutter-md items-center px-gutter-lg py-gutter-md hover:bg-surface-container-low transition-colors duration-state-change">
+                    <div class="sm:col-span-5">
+                      <a href="../problem-explorer/ProblemExplorer.html" class="font-title text-title-md text-on-surface hover:text-primary transition-colors">Clinical Triage &amp; Rural Diagnostics</a>
+                      <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">Last activity 4h ago</p>
+                    </div>
+                    <div class="sm:col-span-2">
+                      <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-xs bg-success-container text-on-success-container border border-outline-variant">
+                        <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                        <span class="font-mono text-label-sm uppercase" data-design-text-token="label-sm">Verified</span>
+                      </span>
+                    </div>
+                    <div class="sm:col-span-2 sm:text-right font-mono text-mono-md text-on-surface tabular-nums">36</div>
+                    <div class="sm:col-span-3 flex items-center sm:justify-end gap-gutter-sm">
+                      <div class="w-24 h-1.5 bg-surface-container-high rounded-xs overflow-hidden">
+                        <div class="h-full bg-success" style="width: 100%"></div>
+                      </div>
+                      <span class="font-mono text-label-sm text-on-surface-variant tabular-nums">100%</span>
+                    </div>
+                  </li>
+
+                  <li class="grid grid-cols-1 sm:grid-cols-12 gap-gutter-md items-center px-gutter-lg py-gutter-md hover:bg-surface-container-low transition-colors duration-state-change">
+                    <div class="sm:col-span-5">
+                      <a href="../investigation-monitor/InvestigationMonitor.html" class="font-title text-title-md text-on-surface hover:text-primary transition-colors">Zero-Knowledge Supply Chain Provenance</a>
+                      <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">Last activity 2d ago</p>
+                    </div>
+                    <div class="sm:col-span-2">
+                      <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-xs bg-surface-container text-on-surface-variant border border-outline-variant">
+                        <span class="font-mono text-label-sm uppercase" data-design-text-token="label-sm">Paused</span>
+                      </span>
+                    </div>
+                    <div class="sm:col-span-2 sm:text-right font-mono text-mono-md text-on-surface tabular-nums">19</div>
+                    <div class="sm:col-span-3 flex items-center sm:justify-end gap-gutter-sm">
+                      <div class="w-24 h-1.5 bg-surface-container-high rounded-xs overflow-hidden">
+                        <div class="h-full bg-outline" style="width: 52%"></div>
+                      </div>
+                      <span class="font-mono text-label-sm text-on-surface-variant tabular-nums">52%</span>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Right: Research Activity Timeline (4 cols) -->
+            <div class="lg:col-span-4 flex flex-col gap-gutter-md">
+              <div class="flex items-baseline justify-between">
+                <h2 class="font-headline text-headline-md text-on-surface">Research Activity</h2>
+                <span class="font-mono text-label-sm uppercase text-outline">Live log</span>
+              </div>
+
+              <div class="bg-surface-container-lowest border border-outline-variant rounded p-gutter-lg">
+                <ol class="relative border-l border-outline-variant ml-gutter-xs flex flex-col gap-gutter-lg">
+                  <li class="pl-gutter-md relative">
+                    <span class="w-2 h-2 rounded-full bg-success absolute -left-[4.5px] top-1.5" aria-hidden="true"></span>
+                    <div class="flex items-center justify-between gap-gutter-sm">
+                      <span class="font-label text-label-md text-on-surface">Evidence verified</span>
+                      <span class="font-mono text-label-sm text-outline tabular-nums">18m ago</span>
+                    </div>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">14 FERC &amp; DOE interconnection filings cross-checked for substation bottlenecks.</p>
+                  </li>
+                  <li class="pl-gutter-md relative">
+                    <span class="w-2 h-2 rounded-full bg-primary absolute -left-[4.5px] top-1.5" aria-hidden="true"></span>
+                    <div class="flex items-center justify-between gap-gutter-sm">
+                      <span class="font-label text-label-md text-on-surface">Problem statements collected</span>
+                      <span class="font-mono text-label-sm text-outline tabular-nums">34m ago</span>
+                    </div>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">42 distinct problem statements extracted from GitHub, Devpost, and IEEE.</p>
+                  </li>
+                  <li class="pl-gutter-md relative">
+                    <span class="w-2 h-2 rounded-full bg-outline absolute -left-[4.5px] top-1.5" aria-hidden="true"></span>
+                    <div class="flex items-center justify-between gap-gutter-sm">
+                      <span class="font-label text-label-md text-on-surface">Search initiated</span>
+                      <span class="font-mono text-label-sm text-outline tabular-nums">51m ago</span>
+                    </div>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">Dispatched 4 parallel search providers across microgrid telemetry.</p>
+                  </li>
+                  <li class="pl-gutter-md relative">
+                    <span class="w-2 h-2 rounded-full bg-outline absolute -left-[4.5px] top-1.5" aria-hidden="true"></span>
+                    <div class="flex items-center justify-between gap-gutter-sm">
+                      <span class="font-label text-label-md text-on-surface">Domains identified</span>
+                      <span class="font-mono text-label-sm text-outline tabular-nums">1h ago</span>
+                    </div>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">Mapped 5 primary technical domains and 14 high-signal subdomains.</p>
+                  </li>
+                  <li class="pl-gutter-md relative">
+                    <span class="w-2 h-2 rounded-full bg-outline absolute -left-[4.5px] top-1.5" aria-hidden="true"></span>
+                    <div class="flex items-center justify-between gap-gutter-sm">
+                      <span class="font-label text-label-md text-on-surface">Theme analyzed</span>
+                      <span class="font-mono text-label-sm text-outline tabular-nums">1h ago</span>
+                    </div>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">Parsed Climate AI Summit 2026 rubric and constraints.</p>
+                  </li>
+                </ol>
+              </div>
+            </div>
+          </section>
+
+          <!-- Featured Editorial Intelligence Section: Emerging Opportunities -->
+          <section class="pt-gutter-lg border-t border-outline-variant">
+            <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-gutter-sm mb-gutter-lg">
+              <div>
+                <p class="font-mono text-label-sm uppercase text-primary mb-gutter-xs">Editorial Selection</p>
+                <h2 class="font-headline text-headline-lg text-on-surface">Emerging Opportunities</h2>
+              </div>
+              <a href="../problem-explorer/ProblemExplorer.html" class="font-label text-label-md text-on-surface-variant hover:text-primary transition-colors">Explore all 97 problems →</a>
+            </div>
+
+            <div class="divide-y divide-outline-variant border-y border-outline-variant">
+              <!-- Opportunity 1 -->
+              <article class="py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                <div class="lg:col-span-7">
+                  <div class="flex flex-wrap items-center gap-gutter-sm mb-gutter-xs">
+                    <span class="font-mono text-label-sm uppercase text-primary">01 · Grid Telemetry</span>
+                    <span class="text-outline-variant">•</span>
+                    <span class="font-mono text-label-sm uppercase text-outline">Source: DOE Interconnection Queue</span>
+                  </div>
+                  <h3 class="font-headline text-headline-md text-on-surface mb-gutter-xs">
+                    <a href="../problem-explorer/ProblemExplorer.html" class="hover:text-primary transition-colors">Automated Substation Congestion Forecasting for Community Microgrids</a>
+                  </h3>
+                  <p class="font-body text-body-md text-on-surface-variant text-pretty">
+                    Regional utilities lack sub-hourly visibility into behind-the-meter solar curtailment, delaying interconnection approvals by 14–22 months.
+                  </p>
+                </div>
+                <div class="lg:col-span-5 grid grid-cols-3 gap-gutter-md lg:border-l border-outline-variant lg:pl-gutter-lg">
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Relevance</p>
+                    <p class="font-mono text-mono-md text-on-surface tabular-nums">94 / 100</p>
+                  </div>
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Evidence</p>
+                    <p class="font-mono text-mono-md text-on-surface tabular-nums">12 filings</p>
+                  </div>
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Status</p>
+                    <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-xs bg-success-container text-on-success-container border border-outline-variant">
+                      <span class="font-mono text-label-sm uppercase">Shortlisted</span>
+                    </span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Opportunity 2 -->
+              <article class="py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                <div class="lg:col-span-7">
+                  <div class="flex flex-wrap items-center gap-gutter-sm mb-gutter-xs">
+                    <span class="font-mono text-label-sm uppercase text-primary">02 · Battery Dispatch</span>
+                    <span class="text-outline-variant">•</span>
+                    <span class="font-mono text-label-sm uppercase text-outline">Source: ERCOT Market Reports</span>
+                  </div>
+                  <h3 class="font-headline text-headline-md text-on-surface mb-gutter-xs">
+                    <a href="../problem-explorer/ProblemExplorer.html" class="hover:text-primary transition-colors">Degradation-Aware Arbitrage Bidding for Second-Life EV Packs</a>
+                  </h3>
+                  <p class="font-body text-body-md text-on-surface-variant text-pretty">
+                    Existing VPP optimizers treat stationary storage cells as uniform, accelerating thermal fade in repurposed automotive modules.
+                  </p>
+                </div>
+                <div class="lg:col-span-5 grid grid-cols-3 gap-gutter-md lg:border-l border-outline-variant lg:pl-gutter-lg">
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Relevance</p>
+                    <p class="font-mono text-mono-md text-on-surface tabular-nums">89 / 100</p>
+                  </div>
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Evidence</p>
+                    <p class="font-mono text-mono-md text-on-surface tabular-nums">8 papers</p>
+                  </div>
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Status</p>
+                    <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-xs bg-success-container text-on-success-container border border-outline-variant">
+                      <span class="font-mono text-label-sm uppercase">Verified</span>
+                    </span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Opportunity 3 -->
+              <article class="py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+                <div class="lg:col-span-7">
+                  <div class="flex flex-wrap items-center gap-gutter-sm mb-gutter-xs">
+                    <span class="font-mono text-label-sm uppercase text-primary">03 · Clinical Edge</span>
+                    <span class="text-outline-variant">•</span>
+                    <span class="font-mono text-label-sm uppercase text-outline">Source: WHO Rural Health Brief</span>
+                  </div>
+                  <h3 class="font-headline text-headline-md text-on-surface mb-gutter-xs">
+                    <a href="../problem-explorer/ProblemExplorer.html" class="hover:text-primary transition-colors">Offline-First Acoustic Screening for Pediatric Respiratory Triage</a>
+                  </h3>
+                  <p class="font-body text-body-md text-on-surface-variant text-pretty">
+                    Community clinics without reliable backhaul need sub-200ms on-device auscultation classification calibrated for noisy environments.
+                  </p>
+                </div>
+                <div class="lg:col-span-5 grid grid-cols-3 gap-gutter-md lg:border-l border-outline-variant lg:pl-gutter-lg">
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Relevance</p>
+                    <p class="font-mono text-mono-md text-on-surface tabular-nums">86 / 100</p>
+                  </div>
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Evidence</p>
+                    <p class="font-mono text-mono-md text-on-surface tabular-nums">19 datasets</p>
+                  </div>
+                  <div>
+                    <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">Status</p>
+                    <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-xs bg-warning-container text-on-warning-container border border-outline-variant">
+                      <span class="font-mono text-label-sm uppercase">Validating</span>
+                    </span>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+        </div>
+
+        <!-- EMPTY STATE VIEW (Intentional, designed empty state) -->
+        <div id="empty-view" class="hidden pt-gutter-xl">
+          <div class="bg-surface-container-lowest border border-outline-variant rounded p-gutter-xl lg:p-section text-center max-w-2xl mx-auto my-gutter-xl">
+            <div class="w-12 h-12 rounded-sm bg-surface-container-low border border-outline-variant flex items-center justify-center mx-auto mb-gutter-lg">
+              <span class="material-symbols-outlined text-headline-md text-primary" aria-hidden="true">travel_explore</span>
+            </div>
+            <p class="font-mono text-label-sm uppercase text-outline mb-gutter-xs">No Active Research Runs</p>
+            <h2 class="font-headline text-headline-lg text-on-surface mb-gutter-sm">Begin with a hackathon theme.</h2>
+            <p class="font-body text-body-md text-on-surface-variant max-w-md mx-auto mb-gutter-xl text-pretty">
+              HackLens AI has not run a discovery cycle for this workspace yet. Define a competition theme or upload judging guidelines to map domains and extract verified problem statements.
+            </p>
+            <div class="flex flex-wrap items-center justify-center gap-gutter-sm">
+              <a href="../discovery-studio/DiscoveryStudio.html" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm bg-primary text-on-primary rounded-sm border border-primary hover:bg-primary-container transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">add</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">New Discovery</span>
+              </a>
+              <button type="button" onclick="setDashboardMode(&#39;populated&#39;)" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm bg-surface-container-lowest text-on-surface rounded-sm border border-outline-variant hover:bg-surface-container-low transition-colors duration-state-change">
+                <span class="font-label text-label-lg">Load Sample Research</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    function setDashboardMode(mode) {
+      var populated = document.getElementById('populated-view');
+      var empty = document.getElementById('empty-view');
+      var btnPop = document.getElementById('btn-populated');
+      var btnEmpty = document.getElementById('btn-empty');
+      if (mode === 'empty') {
+        populated.classList.add('hidden');
+        empty.classList.remove('hidden');
+        btnEmpty.className = 'px-gutter-sm py-gutter-xs rounded-xs font-mono text-label-sm uppercase bg-surface-container-lowest text-on-surface border border-outline-variant';
+        btnPop.className = 'px-gutter-sm py-gutter-xs rounded-xs font-mono text-label-sm uppercase text-on-surface-variant hover:text-on-surface';
+      } else {
+        empty.classList.add('hidden');
+        populated.classList.remove('hidden');
+        btnPop.className = 'px-gutter-sm py-gutter-xs rounded-xs font-mono text-label-sm uppercase bg-surface-container-lowest text-on-surface border border-outline-variant';
+        btnEmpty.className = 'px-gutter-sm py-gutter-xs rounded-xs font-mono text-label-sm uppercase text-on-surface-variant hover:text-on-surface';
+      }
+    }
+  </script>
+
+
+</body></html>

@@ -1,4 +1,4 @@
-"""HackLens AI — Streamlit Entrypoint."""
+"""HackLens AI — Streamlit Entrypoint (Stitch Editorial Redesign)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from hacklens.ui.pages import (
 from hacklens.ui.styles import inject_styles
 
 st.set_page_config(
-    page_title="HackLens AI — Hackathon Intelligence",
+    page_title="HackLens AI — Intelligence Platform",
     page_icon="🔍",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -34,13 +34,23 @@ def get_service() -> ResearchService:
 service = get_service()
 
 with st.sidebar:
-    st.markdown("### HACKLENS AI")
-    st.caption("Discover. Investigate. Validate. Compete.")
-    st.divider()
+    st.markdown(
+        """
+        <div style="padding-bottom:0.65rem;border-bottom:1px solid #E2D9CE;margin-bottom:0.75rem;">
+            <div style="font-family:'Crimson Pro',serif;font-size:1.55rem;font-weight:600;color:#1F1B15;line-height:1.1;">
+                HackLens AI
+            </div>
+            <div style="font-family:'Source Code Pro',monospace;font-size:0.68rem;letter-spacing:0.08em;color:#A13A15;margin-top:0.2rem;">
+                DISCOVER · INVESTIGATE · VALIDATE
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     page = st.radio(
         "Navigation",
         options=[
-            "Dashboard",
+            "Intelligence Overview",
             "Discovery Studio",
             "Investigation Monitor",
             "Problem Explorer",
@@ -51,9 +61,11 @@ with st.sidebar:
         label_visibility="collapsed",
     )
     st.divider()
-    st.caption("Internal evaluation framework — not an official competition scoring system.")
+    st.caption(
+        "Internal HackLens evaluation framework. Not an official competition scoring system."
+    )
 
-if page == "Dashboard":
+if page == "Intelligence Overview":
     dashboard.render(service)
 elif page == "Discovery Studio":
     discovery_studio.render(service)

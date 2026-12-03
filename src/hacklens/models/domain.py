@@ -72,6 +72,64 @@ class RecommendationCategory(str, Enum):
     NOT_RECOMMENDED = "Not recommended"
 
 
+class ExtractedField(BaseModel):
+    """Single extracted or AI-inferred datum with document provenance."""
+
+    field_name: str
+    value: str
+    extraction_type: str = "explicit"  # "explicit" or "inferred"
+    source_filename: str = ""
+    source_location: str = ""  # e.g., "Page 1", "Poster Header"
+    confidence: float = Field(default=0.75, ge=0.0, le=1.0)
+
+
+class UploadedMaterial(BaseModel):
+    """Metadata for an uploaded hackathon poster, screenshot, or PDF."""
+
+    material_id: str = Field(default_factory=lambda: new_id("mat"))
+    filename: str
+    mime_type: str
+    size_bytes: int = 0
+    page_count: int = 1
+    raw_text_excerpt: str = ""
+
+
+class ThemeDiscrepancy(BaseModel):
+    """Disagreement between manual user input and uploaded document extraction."""
+
+    field: str
+    manual_value: str
+    document_value: str
+    resolution_status: str = "unresolved"  # unresolved | kept_manual | kept_document | custom
+
+
+class DocumentExtractionResult(BaseModel):
+    """Structured output from AI document intelligence (OCR/Vision/PDF)."""
+
+    extraction_id: str = Field(default_factory=lambda: new_id("doc"))
+    run_id: str = ""
+    materials: list[UploadedMaterial] = Field(default_factory=list)
+    hackathon_name: str | None = None
+    organizer: str | None = None
+    official_theme: str | None = None
+    competition_tracks: list[str] = Field(default_factory=list)
+    technical_domains_mentioned: list[str] = Field(default_factory=list)
+    problem_descriptions: list[str] = Field(default_factory=list)
+    eligibility_requirements: str | None = None
+    submission_deadline: str | None = None
+    evaluation_criteria: list[str] = Field(default_factory=list)
+    important_constraints: list[str] = Field(default_factory=list)
+    official_source_links: list[str] = Field(default_factory=list)
+    extracted_fields: list[ExtractedField] = Field(default_factory=list)
+    uncertainties: list[str] = Field(default_factory=list)
+    discrepancies: list[ThemeDiscrepancy] = Field(default_factory=list)
+    extraction_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    needs_clarification: bool = False
+    clarification_prompt: str = ""
+    confirmed_by_user: bool = False
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
 class TechnicalDomain(BaseModel):
     """Dynamically discovered technical domain derived from a hackathon theme."""
 

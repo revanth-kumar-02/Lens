@@ -5,12 +5,19 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from hacklens.agents.document_intelligence import DocumentIntelligenceEngine, UploadedFilePayload
 from hacklens.agents.theme_intelligence import ThemeIntelligenceEngine
 from hacklens.config import ExecutionBudget, Settings, get_settings
 from hacklens.graph.nodes import GraphRuntimeContext
 from hacklens.graph.workflow import build_hacklens_graph
 from hacklens.llm.groq_client import BudgetedGroqClient
-from hacklens.models.domain import ResearchRun, ResearchStatus, TeamProfile, ThemeDiscoveryPlan
+from hacklens.models.domain import (
+    DocumentExtractionResult,
+    ResearchRun,
+    ResearchStatus,
+    TeamProfile,
+    ThemeDiscoveryPlan,
+)
 from hacklens.persistence.checkpointer import get_sqlite_checkpointer
 from hacklens.persistence.database import HackLensRepository
 
@@ -32,6 +39,21 @@ class ResearchService:
         default_team = TeamProfile()
         self.repo.save_team_profile(default_team)
         return default_team
+
+    def analyze_uploaded_materials(
+        self,
+        files: list[UploadedFilePayload],
+        manual_name: str = "",
+        manual_theme: str = "",
+    ) -> DocumentExtractionResult:
+        """Analyze uploaded posters, screenshots, or PDFs with OCR/Vision/PDF intelligence."""
+        llm = BudgetedGroqClient(settings=self.settings)
+        engine = DocumentIntelligenceEngine(settings=self.settings, llm_client=llm)
+        return engine.analyze_materials(
+            files=files,
+            manual_name=manual_name,
+            manual_theme=manual_theme,
+        )
 
     def generate_theme_plan(
         self,
@@ -67,6 +89,7 @@ class ResearchService:
         generate_hypotheses: bool = True,
         budget: ExecutionBudget | None = None,
         approved_theme_plan: ThemeDiscoveryPlan | None = None,
+        document_extraction: DocumentExtractionResult | None = None,
     ) -> ResearchRun:
         """Create and execute a full HackLens research run with SQLite checkpointing."""
         self.ensure_default_team()
@@ -82,6 +105,9 @@ class ResearchService:
             team_id=team_id,
         )
         self.repo.save_run(run)
+        if document_extraction is not None:
+            document_extraction.run_id = run.run_id
+            self.repo.save_document_extraction(document_extraction)
 
         budget = budget or ExecutionBudget()
         ctx = GraphRuntimeContext(repo=self.repo, settings=self.settings, budget=budget)

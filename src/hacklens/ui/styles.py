@@ -1,31 +1,38 @@
-"""Custom CSS design tokens and typography for HackLens AI."""
+"""HackLens AI Editorial Design System — derived from Stitch project 4833387527553000598."""
 
 import streamlit as st
 
-CUSTOM_CSS = """
+STITCH_EDITORIAL_CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;700&family=Crimson+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Source+Code+Pro:wght@400;500;600&display=swap');
 
 :root {
-    --hl-bg: #F7F6F2;
+    --hl-primary: #A13A15;
+    --hl-primary-hover: #C2522B;
+    --hl-secondary: #88503D;
+    --hl-bg: #FFF8F2;
     --hl-surface: #FFFFFF;
-    --hl-surface-muted: #EFECE6;
-    --hl-border: #DDD9D0;
-    --hl-ink: #18181B;
-    --hl-ink-muted: #52525B;
-    --hl-accent: #B45309;
-    --hl-accent-soft: #FEF3C7;
-    --hl-success: #15803D;
-    --hl-success-soft: #DCFCE7;
-    --hl-danger: #B91C1C;
-    --hl-danger-soft: #FEE2E2;
-    --hl-info: #1D4ED8;
-    --hl-info-soft: #DBEAFE;
+    --hl-surface-low: #FBF2E8;
+    --hl-surface-container: #F5EDE3;
+    --hl-surface-high: #EFE7DD;
+    --hl-ink: #1F1B15;
+    --hl-ink-variant: #57423B;
+    --hl-outline: #635E56;
+    --hl-border: #E2D9CE;
+    --hl-success: #2E5A3E;
+    --hl-success-bg: #E6F0E9;
+    --hl-success-ink: #1B3B27;
+    --hl-warning: #9A6315;
+    --hl-warning-bg: #F9EFE0;
+    --hl-warning-ink: #5C3907;
+    --hl-error: #BA1A1A;
+    --hl-error-bg: #FFDAD6;
+    --hl-error-ink: #93000A;
     --hl-radius: 6px;
 }
 
 html, body, [class*="css"] {
-    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Commissioner', -apple-system, BlinkMacSystemFont, sans-serif;
     color: var(--hl-ink);
 }
 
@@ -33,79 +40,180 @@ html, body, [class*="css"] {
     background-color: var(--hl-bg);
 }
 
-code, pre, .hl-mono {
-    font-family: 'IBM Plex Mono', monospace !important;
+/* Editorial Sidebar */
+section[data-testid="stSidebar"] {
+    background-color: var(--hl-surface-low);
+    border-right: 1px solid var(--hl-border);
 }
 
-/* Tactile buttons */
-.stButton > button {
+/* Serif Display & Headings */
+h1, h2, .hl-serif {
+    font-family: 'Crimson Pro', Georgia, serif !important;
+    color: var(--hl-ink);
+    letter-spacing: -0.02em;
+}
+
+h3, h4 {
+    font-family: 'Commissioner', sans-serif !important;
+    color: var(--hl-ink);
+    font-weight: 600;
+}
+
+code, pre, .hl-mono {
+    font-family: 'Source Code Pro', monospace !important;
+}
+
+/* Tactile Editorial Buttons */
+.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {
     border-radius: var(--hl-radius);
     border: 1px solid var(--hl-border);
+    background-color: var(--hl-surface);
+    color: var(--hl-ink);
     font-weight: 500;
-    transition: transform 80ms ease, box-shadow 120ms ease, border-color 120ms ease;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 80ms ease-out;
 }
 
-.stButton > button:hover {
-    border-color: var(--hl-ink);
+.stButton > button:hover, .stDownloadButton > button:hover {
+    border-color: var(--hl-primary);
+    color: var(--hl-primary);
 }
 
-.stButton > button:active {
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"] {
+    background-color: var(--hl-primary);
+    border-color: var(--hl-primary);
+    color: #FFFFFF;
+}
+
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primary"]:hover {
+    background-color: var(--hl-primary-hover);
+    border-color: var(--hl-primary-hover);
+    color: #FFFFFF;
+}
+
+.stButton > button:active, .stFormSubmitButton > button:active {
     transform: translateY(1px);
 }
 
-.stButton > button:focus-visible {
-    outline: 2px solid var(--hl-accent);
+.stButton > button:focus-visible, .stFormSubmitButton > button:focus-visible {
+    outline: 2px solid var(--hl-primary);
     outline-offset: 2px;
 }
 
-/* Cards & Metrics */
+/* Editorial Cards & KPIs */
+.hl-header-bar {
+    border-bottom: 1px solid var(--hl-border);
+    padding-bottom: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.hl-eyebrow {
+    font-family: 'Source Code Pro', monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--hl-primary);
+    margin-bottom: 0.35rem;
+}
+
+.hl-display-title {
+    font-family: 'Crimson Pro', Georgia, serif;
+    font-size: 2.35rem;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--hl-ink);
+    margin: 0;
+}
+
+.hl-subtitle {
+    margin: 0.4rem 0 0 0;
+    color: var(--hl-ink-variant);
+    font-size: 0.95rem;
+    line-height: 1.45;
+}
+
 .hl-card {
     background: var(--hl-surface);
     border: 1px solid var(--hl-border);
     border-radius: var(--hl-radius);
-    padding: 1rem 1.15rem;
-    margin-bottom: 0.75rem;
+    padding: 1.1rem 1.25rem;
+    margin-bottom: 0.85rem;
 }
 
 .hl-kpi-label {
-    font-size: 0.75rem;
+    font-family: 'Source Code Pro', monospace;
+    font-size: 0.70rem;
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--hl-ink-muted);
-    margin-bottom: 0.25rem;
+    letter-spacing: 0.08em;
+    color: var(--hl-outline);
+    margin-bottom: 0.35rem;
 }
 
 .hl-kpi-value {
-    font-size: 1.75rem;
-    font-weight: 700;
-    font-family: 'IBM Plex Mono', monospace;
+    font-family: 'Crimson Pro', Georgia, serif;
+    font-size: 2.25rem;
+    font-weight: 600;
     color: var(--hl-ink);
-    line-height: 1.15;
+    line-height: 1.05;
 }
 
+.hl-kpi-foot {
+    font-size: 0.78rem;
+    color: var(--hl-ink-variant);
+    margin-top: 0.35rem;
+}
+
+/* Semantic Status Pills */
 .hl-badge {
     display: inline-block;
-    padding: 0.15rem 0.5rem;
+    padding: 0.18rem 0.55rem;
     border-radius: 4px;
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     font-weight: 600;
-    font-family: 'IBM Plex Mono', monospace;
+    font-family: 'Source Code Pro', monospace;
+    letter-spacing: 0.03em;
 }
 
-.hl-badge-strong { background: var(--hl-success-soft); color: var(--hl-success); }
-.hl-badge-promising { background: var(--hl-info-soft); color: var(--hl-info); }
-.hl-badge-investigate { background: var(--hl-accent-soft); color: var(--hl-accent); }
-.hl-badge-weak, .hl-badge-reject { background: var(--hl-danger-soft); color: var(--hl-danger); }
-.hl-badge-neutral { background: var(--hl-surface-muted); color: var(--hl-ink-muted); }
+.hl-badge-strong { background: var(--hl-success-bg); color: var(--hl-success-ink); border: 1px solid #C5DEC9; }
+.hl-badge-promising { background: #E7EEF8; color: #1E3A5F; border: 1px solid #C7D7EE; }
+.hl-badge-investigate { background: var(--hl-warning-bg); color: var(--hl-warning-ink); border: 1px solid #EBD7B8; }
+.hl-badge-weak, .hl-badge-reject { background: var(--hl-error-bg); color: var(--hl-error-ink); border: 1px solid #F2B8B5; }
+.hl-badge-neutral { background: var(--hl-surface-container); color: var(--hl-ink-variant); border: 1px solid var(--hl-border); }
 
-.hl-header-bar {
-    border-bottom: 1px solid var(--hl-border);
-    padding-bottom: 0.75rem;
-    margin-bottom: 1.25rem;
+/* Editorial Score Bar */
+.hl-score-row {
+    margin-bottom: 0.65rem;
+}
+.hl-score-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.84rem;
+    margin-bottom: 0.25rem;
+}
+.hl-score-track {
+    width: 100%;
+    height: 6px;
+    background: var(--hl-surface-container);
+    border-radius: 3px;
+    overflow: hidden;
+}
+.hl-score-fill {
+    height: 100%;
+    background: var(--hl-primary);
+    border-radius: 3px;
+}
+
+/* Containers & Expanders */
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    background-color: var(--hl-surface);
+    border-color: var(--hl-border) !important;
+    border-radius: var(--hl-radius) !important;
 }
 </style>
 """
 
 
 def inject_styles() -> None:
-    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    st.markdown(STITCH_EDITORIAL_CSS, unsafe_allow_html=True)

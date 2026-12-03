@@ -114,6 +114,9 @@ class Settings(BaseSettings):
     hacklens_fast_model: str = Field(
         default="llama-3.1-8b-instant", alias="HACKLENS_FAST_MODEL"
     )
+    hacklens_vision_model: str = Field(
+        default="meta-llama/llama-4-scout-17b-16e-instruct", alias="HACKLENS_VISION_MODEL"
+    )
     hacklens_db_path: str = Field(
         default="data/hacklens.db", alias="HACKLENS_DB_PATH"
     )

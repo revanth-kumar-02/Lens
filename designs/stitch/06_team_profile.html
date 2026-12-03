@@ -1,0 +1,318 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Team Profile — HackLens AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="21f2d09d36fc9202===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#A13A15',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#C2522B',
+        'on-primary-container': '#FFFFFF',
+        'secondary': '#88503D',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F5EDE3',
+        'on-secondary-container': '#57423B',
+        'background': '#FFF8F2',
+        'on-background': '#1F1B15',
+        'surface': '#FFF8F2',
+        'surface-dim': '#E1D9CF',
+        'surface-bright': '#FFFFFF',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#FBF2E8',
+        'surface-container': '#F5EDE3',
+        'surface-container-high': '#EFE7DD',
+        'surface-container-highest': '#EAE1D7',
+        'on-surface': '#1F1B15',
+        'surface-variant': '#F5EDE3',
+        'on-surface-variant': '#57423B',
+        'outline': '#635E56',
+        'outline-variant': '#E2D9CE',
+        'success': '#2E5A3E',
+        'on-success': '#FFFFFF',
+        'success-container': '#E6F0E9',
+        'on-success-container': '#1B3B27',
+        'warning': '#9A6315',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#F9EFE0',
+        'on-warning-container': '#5C3907',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFDAD6',
+        'on-error-container': '#93000A',
+        'inverse-surface': '#343029',
+        'inverse-on-surface': '#F8EFE5',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Crimson Pro"', 'sans-serif'],
+        'headline': ['"Crimson Pro"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.75px', fontWeight: '500' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '500' }],
+        'display-md': ['36px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '500' }],
+        'display-md-mobile': ['28px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.8px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;700&amp;family=Crimson+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col lg:flex-row">
+    <!-- Mobile Header -->
+    <header class="lg:hidden flex items-center justify-between px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+        <span class="font-mono text-label-md uppercase tracking-wider text-on-surface font-semibold">HACKLENS AI</span>
+      </div>
+      <button type="button" onclick="document.getElementById(&#39;mobile-nav&#39;).classList.toggle(&#39;hidden&#39;)" aria-label="Toggle navigation" class="p-gutter-xs text-on-surface-variant hover:text-on-surface border border-outline-variant rounded-sm bg-surface-container-lowest">
+        <span class="material-symbols-outlined text-body-lg" aria-hidden="true">menu</span>
+      </button>
+    </header>
+
+    <!-- Persistent Left Sidebar -->
+    <aside id="mobile-nav" class="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 min-h-screen bg-surface-container-low border-r border-outline-variant justify-between">
+      <div>
+        <div class="px-gutter-lg pt-gutter-lg pb-gutter-md border-b border-outline-variant">
+          <div class="flex items-center gap-gutter-sm mb-gutter-xs">
+            <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+            <span class="font-mono text-label-md uppercase tracking-wider text-on-surface font-semibold">HACKLENS AI</span>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-variant">Discover. Investigate. Validate. Compete.</p>
+        </div>
+
+        <nav aria-label="Primary navigation" class="p-gutter-md">
+          <p class="font-mono text-label-sm uppercase text-outline px-gutter-sm mb-gutter-sm">Workspace</p>
+          <ul data-component-id="list-interactive" data-component-type="list" data-component-variant="interactive" class="flex flex-col gap-gutter-xs">
+            <li>
+              <a href="../overview/IntelligenceOverview.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">dashboard</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Overview</span>
+              </a>
+            </li>
+            <li>
+              <a href="../discovery-studio/DiscoveryStudio.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">explore</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Discovery Studio</span>
+              </a>
+            </li>
+            <li>
+              <a href="../investigation-monitor/InvestigationMonitor.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">monitoring</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Investigation Monitor</span>
+              </a>
+            </li>
+            <li>
+              <a href="../problem-explorer/ProblemExplorer.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">library_books</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Problem Explorer</span>
+              </a>
+            </li>
+            <li>
+              <a href="../solution-validator/SolutionValidator.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">fact_check</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Solution Validator</span>
+              </a>
+            </li>
+            <li>
+              <a href="../team-profile/TeamProfile.html" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm bg-surface-container-lowest text-on-surface border border-outline-variant">
+                <span class="material-symbols-outlined text-body-lg text-primary" aria-hidden="true">group</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Team Profile</span>
+              </a>
+            </li>
+            <li>
+              <a href="../competitive-analysis/CompetitiveAnalysis.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-body-lg text-outline" aria-hidden="true">compare_arrows</span>
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Competitive Analysis</span>
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-outline-variant">
+        <div class="px-gutter-sm py-gutter-xs flex items-center justify-between">
+          <div>
+            <p class="font-label text-label-md text-on-surface">Meridian Labs</p>
+            <p class="font-mono text-label-sm text-outline">4 members · Active</p>
+          </div>
+          <span class="w-2 h-2 rounded-full bg-success" aria-label="Workspace synced"></span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 min-w-0">
+      <div class="max-w-6xl mx-auto px-gutter-md sm:px-gutter-xl py-gutter-xl">
+        <div class="flex items-center justify-between pb-gutter-md mb-gutter-lg border-b border-outline-variant">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="font-mono text-label-sm uppercase text-primary">TEAM PROFILE</span>
+            <span class="text-outline-variant">/</span>
+            <span class="font-mono text-label-sm uppercase text-outline">Meridian Labs · Capabilities</span>
+          </div>
+          <button type="button" class="px-gutter-md py-gutter-xs bg-primary text-on-primary rounded-sm font-label text-label-md hover:bg-primary-container">Add Member</button>
+        </div>
+
+        <header class="pb-gutter-lg border-b border-outline-variant mb-gutter-xl">
+          <h1 class="font-display text-display-lg-mobile sm:text-display-lg text-on-surface text-balance mb-gutter-xs">
+            Skills &amp; Execution Capacity
+          </h1>
+          <p class="font-body text-body-md text-on-surface-variant max-w-2xl">
+            HackLens weights problem feasibility and scoring against your team&#39;s verified technical stack and 48-hour build bandwidth.
+          </p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
+          <!-- Team Roster (7 cols) -->
+          <section class="lg:col-span-7 bg-surface-container-lowest border border-outline-variant rounded divide-y divide-outline-variant">
+            <div class="px-gutter-lg py-gutter-md bg-surface-container-low flex items-center justify-between">
+              <h2 class="font-headline text-headline-md text-on-surface">Team Roster</h2>
+              <span class="font-mono text-label-sm text-outline tabular-nums">4 Active Contributors</span>
+            </div>
+
+            <div class="p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+              <div>
+                <h3 class="font-title text-title-md text-on-surface">Elena Rostova</h3>
+                <p class="font-body text-body-sm text-on-surface-variant">Systems &amp; Time-Series ML</p>
+              </div>
+              <div class="flex flex-wrap gap-gutter-xs">
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">PyTorch</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">Graph ML</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">CUDA</span>
+              </div>
+            </div>
+
+            <div class="p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+              <div>
+                <h3 class="font-title text-title-md text-on-surface">Marcus Chen</h3>
+                <p class="font-body text-body-sm text-on-surface-variant">Distributed Infrastructure</p>
+              </div>
+              <div class="flex flex-wrap gap-gutter-xs">
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">Rust</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">TimescaleDB</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">Kafka</span>
+              </div>
+            </div>
+
+            <div class="p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+              <div>
+                <h3 class="font-title text-title-md text-on-surface">Priya Nair</h3>
+                <p class="font-body text-body-sm text-on-surface-variant">Product &amp; Editorial UX</p>
+              </div>
+              <div class="flex flex-wrap gap-gutter-xs">
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">TypeScript</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">D3.js</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">Figma</span>
+              </div>
+            </div>
+
+            <div class="p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+              <div>
+                <h3 class="font-title text-title-md text-on-surface">Jonas Weber</h3>
+                <p class="font-body text-body-sm text-on-surface-variant">Embedded &amp; Energy Systems</p>
+              </div>
+              <div class="flex flex-wrap gap-gutter-xs">
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">Modbus</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">OpenDSS</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-xs bg-surface-container-low border border-outline-variant font-mono text-label-sm text-on-surface">MQTT</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Capability Matrix (5 cols) -->
+          <section class="lg:col-span-5 bg-surface-container-lowest border border-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 class="font-headline text-headline-md text-on-surface border-b border-outline-variant pb-gutter-sm">Capability Coverage</h2>
+            <div class="flex flex-col gap-gutter-md">
+              <div>
+                <div class="flex justify-between font-label text-label-md mb-gutter-xs">
+                  <span class="text-on-surface">ML &amp; Forecasting</span>
+                  <span class="font-mono text-primary tabular-nums">95%</span>
+                </div>
+                <div class="w-full h-1.5 bg-surface-container-high rounded-xs overflow-hidden">
+                  <div class="h-full bg-primary" style="width: 95%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between font-label text-label-md mb-gutter-xs">
+                  <span class="text-on-surface">Real-Time Telemetry &amp; Infra</span>
+                  <span class="font-mono text-success tabular-nums">90%</span>
+                </div>
+                <div class="w-full h-1.5 bg-surface-container-high rounded-xs overflow-hidden">
+                  <div class="h-full bg-success" style="width: 90%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between font-label text-label-md mb-gutter-xs">
+                  <span class="text-on-surface">Hardware / Firmware Prototyping</span>
+                  <span class="font-mono text-warning tabular-nums">58%</span>
+                </div>
+                <div class="w-full h-1.5 bg-surface-container-high rounded-xs overflow-hidden">
+                  <div class="h-full bg-warning" style="width: 58%"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+
+</body></html>

@@ -11,6 +11,7 @@ from typing import Iterator
 from hacklens.models.domain import (
     AgentExecutionStatus,
     AgentTask,
+    DocumentExtractionResult,
     DynamicAgentSpec,
     EpistemicStatus,
     Evaluation,
@@ -61,6 +62,14 @@ CREATE TABLE IF NOT EXISTS theme_plans (
     is_user_modified INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES research_runs(run_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS document_extractions (
+    extraction_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL UNIQUE,
+    extraction_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
     FOREIGN KEY (run_id) REFERENCES research_runs(run_id) ON DELETE CASCADE
 );
 
@@ -405,6 +414,34 @@ class HackLensRepository:
         if not plan.original_ai_snapshot:
             plan.original_ai_snapshot = json.loads(row["original_ai_json"])
         return plan
+
+    # --- Document Extractions (Section C Provenance) ---
+    def save_document_extraction(self, extraction: DocumentExtractionResult) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO document_extractions (
+                    extraction_id, run_id, extraction_json, created_at
+                ) VALUES (?, ?, ?, ?)
+                ON CONFLICT(run_id) DO UPDATE SET
+                    extraction_json = excluded.extraction_json
+                """,
+                (
+                    extraction.extraction_id,
+                    extraction.run_id,
+                    extraction.model_dump_json(),
+                    extraction.created_at,
+                ),
+            )
+
+    def get_document_extraction(self, run_id: str) -> DocumentExtractionResult | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM document_extractions WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        if not row:
+            return None
+        return DocumentExtractionResult.model_validate_json(row["extraction_json"])
 
     # --- Problem Statements ---
     def save_problems(self, problems: list[ProblemStatement]) -> None:

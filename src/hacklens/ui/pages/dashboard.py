@@ -10,20 +10,21 @@ from hacklens.ui.components import render_kpi_card, render_page_header
 
 def render(service: ResearchService) -> None:
     render_page_header(
-        "HackLens AI — Intelligence Dashboard",
-        "Discover. Investigate. Validate. Compete. Evidence-backed hackathon decision support.",
+        "Intelligence Overview",
+        "Evidence-backed hackathon discovery, dynamic agent orchestration, and competitive readiness.",
+        eyebrow="EDITORIAL INTELLIGENCE",
     )
 
     stats = service.repo.get_dashboard_stats()
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        render_kpi_card("Discovery Runs", stats["total_runs"])
+        render_kpi_card("Discovery Runs", stats["total_runs"], "Tracked in SQLite")
     with c2:
-        render_kpi_card("Problems Discovered", stats["total_problems"])
+        render_kpi_card("Problems Discovered", stats["total_problems"], "Deduplicated & normalized")
     with c3:
-        render_kpi_card("Problems Evaluated", stats["total_evaluated"])
+        render_kpi_card("Problems Evaluated", stats["total_evaluated"], "100-pt rubric scored")
     with c4:
-        render_kpi_card("Shortlisted Opportunities", stats["shortlisted"])
+        render_kpi_card("Shortlisted Opportunities", stats["shortlisted"], "Strong & Promising")
 
     settings = service.settings
     with st.expander("System & Provider Status", expanded=False):

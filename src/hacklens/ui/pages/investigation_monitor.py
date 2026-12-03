@@ -12,6 +12,7 @@ def render(service: ResearchService) -> None:
     render_page_header(
         "Investigation Monitor",
         "Inspect dynamically instantiated agents, tool permissions, evidence collection, and replanning.",
+        eyebrow="DYNAMIC ORCHESTRATION",
     )
 
     runs = service.repo.list_runs(limit=20)

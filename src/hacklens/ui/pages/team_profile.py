@@ -13,6 +13,7 @@ def render(service: ResearchService) -> None:
     render_page_header(
         "Team Profile",
         "Configure team skills, time, budget, hardware, and APIs for feasibility scoring.",
+        eyebrow="CAPABILITY MATRIX",
     )
 
     teams = service.repo.list_team_profiles()

@@ -5,13 +5,19 @@ from __future__ import annotations
 import streamlit as st
 
 from hacklens.services.research_service import ResearchService
-from hacklens.ui.components import recommendation_badge, render_page_header, verification_badge
+from hacklens.ui.components import (
+    recommendation_badge,
+    render_page_header,
+    render_score_bar,
+    verification_badge,
+)
 
 
 def render(service: ResearchService) -> None:
     render_page_header(
         "Problem Explorer",
         "Inspect discovered problem statements, source provenance, supporting evidence, and rubrics.",
+        eyebrow="EVIDENCE & RUBRIC AUDIT",
     )
 
     runs = service.repo.list_runs(limit=20)
@@ -65,9 +71,11 @@ def render(service: ResearchService) -> None:
 
         with st.expander("Problem Quality Scorecard Breakdown (100 Points)", expanded=True):
             for item in ev_obj.problem_breakdown:
-                st.markdown(
-                    f"- **{item['label']}**: `{item['awarded_score']} / {item['weight']}` "
-                    f"(*{item['epistemic_status']}*) — {item['rationale']}"
+                render_score_bar(
+                    label=item["label"],
+                    score=float(item["awarded_score"]),
+                    weight=int(item["weight"]),
+                    note=f"[{item['epistemic_status']}] {item['rationale']}",
                 )
 
     st.subheader(f"Collected Evidence ({len(evidence_list)})")
