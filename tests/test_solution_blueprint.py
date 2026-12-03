@@ -3,8 +3,11 @@
 from pathlib import Path
 
 from hacklens.agents.blueprint_generator import BlueprintGenerator
+from hacklens.config import Settings
 from hacklens.evaluation.blueprint_pdf import export_blueprint_pdf
+from hacklens.graph.blueprint_graph import build_blueprint_graph
 from hacklens.models.domain import EpistemicStatus, Evidence, ProblemStatement, ResearchRun, TeamProfile
+from hacklens.persistence.checkpointer import get_sqlite_checkpointer
 from hacklens.persistence.database import HackLensRepository
 
 
@@ -70,3 +73,48 @@ def test_blueprint_generation_team_adaptation_and_pdf_export(tmp_path: Path) -> 
     pdf_bytes = export_blueprint_pdf(updated, prob, team)
     assert pdf_bytes.startswith(b"%PDF-")
     assert len(pdf_bytes) > 2500
+
+
+def test_blueprint_langgraph_subgraph_with_approval_interrupt(tmp_path: Path) -> None:
+    db_path = str(tmp_path / "bp_graph.db")
+    ckpt_path = str(tmp_path / "bp_ckpt.db")
+    repo = HackLensRepository(db_path=db_path)
+    settings = Settings(groq_api_key="", tavily_api_key="", hacklens_db_path=db_path)
+
+    prob = ProblemStatement(
+        run_id="run_bp",
+        title="Smart Grid Fault Localization",
+        description="Locate distribution line faults in rural feeders using edge telemetry.",
+        source_url="https://sih.gov.in/ps/grid-99",
+    )
+    team = TeamProfile(name="GridOps", members=3, available_dev_time_hours=36)
+    repo.save_team_profile(team)
+
+    checkpointer = get_sqlite_checkpointer(ckpt_path)
+    graph = build_blueprint_graph(
+        repo=repo,
+        settings=settings,
+        checkpointer=checkpointer,
+        interrupt_for_approval=True,
+    )
+    cfg = {"configurable": {"thread_id": "bp_thread_1"}}
+
+    # First invoke pauses before approve_blueprint
+    paused = graph.invoke(
+        {
+            "problem_id": prob.problem_id,
+            "team_id": team.team_id,
+            "problem_dict": prob.model_dump(),
+            "team_dict": team.model_dump(),
+            "evidence_dicts": [],
+        },
+        config=cfg,
+    )
+    assert paused["current_stage"] == "review_feasibility_and_quality"
+    assert paused["team_feasibility_score"] > 0
+
+    # Resume after human approval
+    resumed = graph.invoke(None, config=cfg)
+    assert resumed["current_stage"] == "finalize_blueprint"
+    assert resumed["approved"] is True
+    assert repo.get_blueprint_by_problem(prob.problem_id) is not None

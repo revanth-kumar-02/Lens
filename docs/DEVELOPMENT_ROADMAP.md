@@ -1,0 +1,12 @@
+# HackLens AI — Development Roadmap
+
+| Milestone | Scope & Modules | Key Deliverables | Acceptance & Test Criteria | Status |
+|---|---|---|---|---|
+| **M1 — Foundation** | `config.py`, `models/`, `persistence/`, `llm/` | Pydantic schemas, SQLite WAL repository, `SqliteSaver`, `BudgetedGroqClient` | `test_models.py`, `test_persistence.py` pass; budget enforcement verified | **Implemented** |
+| **M2 — Theme & Document Intelligence** | `theme_intelligence.py`, `document_intelligence.py`, `discovery_studio.py` | Manual + PDF/Image upload, OCR/Vision extraction, discrepancy detection, HITL domain review | `test_theme_intelligence.py`, `test_document_intelligence.py` pass | **Implemented** |
+| **M3 — Dynamic Discovery** | `search/` (`duckduckgo_provider.py`, `tavily_provider.py`, `search_orchestrator.py`), `source_registry.py` | DuckDuckGo default + conditional Tavily fallback, URL canonicalization, deduplication, provenance | `test_search_providers.py` passes (timeout, rate-limit, missing key, dedup) | **Implemented** |
+| **M4 — Investigation Engine** | `agents/` (`factory.py`, `planner.py`, `runner.py`), `graph/` (`workflow.py`, `nodes.py`) | 19-node LangGraph, `Send()` fan-out, tool permission enforcement, evidence-gap replanning | `test_dynamic_agents.py`, `test_graph.py`, `test_tools_security.py` pass | **Implemented** |
+| **M5 — Evaluation Engine** | `evaluation/` (`evidence_engine.py`, `problem_scorer.py`, `solution_validator.py`, `team_assessor.py`, `ranker.py`) | 100-pt rubrics, contradiction/staleness checks, team fit, rejection rationales, MD/JSON export | `test_evaluation.py` passes | **Implemented** |
+| **M6 — Solution Blueprint** | `blueprint_graph.py`, `blueprint_generator.py`, `blueprint_pdf.py`, `solution_blueprint.py` | Dedicated checkpointed Blueprint LangGraph (`BlueprintState`), team-adapted 8-section blueprint, section regeneration, 14-section `fpdf2` PDF with TOC & tables | `test_solution_blueprint.py` passes | **Implemented** |
+| **M7 — Frontend Integration** | `app.py`, `ui/styles.py`, `ui/components.py`, `ui/pages/` | Linear × Editorial Streamlit UI (8 consolidated views covering all 12 logical screens) with Stitch design tokens | UI import & smoke checks pass | **Implemented** |
+| **M8 — Hardening & Scale** | Optional `playwright` browser binary install, multi-user auth, PostgreSQL migration | Live JS-SPA benchmark, multi-user session isolation, Postgres repository adapter | Live end-to-end benchmark & load tests | **Planned** |

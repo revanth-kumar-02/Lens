@@ -4,7 +4,7 @@ import pytest
 
 from hacklens.config import ExecutionBudget, Settings
 from hacklens.models.domain import VerificationStatus
-from hacklens.tools.extract import ContentExtractor, sanitize_untrusted_text
+from hacklens.tools.extract import ContentExtractor, _detect_js_shell, sanitize_untrusted_text
 from hacklens.tools.registry import ToolPermissionError, ToolRegistry
 from hacklens.tools.search import SearchService
 from hacklens.tools.source_registry import classify_source_provenance
@@ -40,3 +40,16 @@ def test_tool_permission_enforcement() -> None:
             permitted_tools=["web_search"],
             query="crop disease",
         )
+
+
+def test_conditional_js_shell_detection() -> None:
+    spa_html = '<html><body><div id="__next"></div><script>/* bundle */</script></body></html>'
+    assert _detect_js_shell(spa_html, "") is True
+
+    rich_html = "<html><body><p>" + ("Detailed problem statement content. " * 20) + "</p></body></html>"
+    assert _detect_js_shell(rich_html, "Detailed problem statement content. " * 20) is False
+
+    extractor = ContentExtractor(settings=Settings(groq_api_key="", tavily_api_key=""))
+    bad_outcome = extractor.extract_with_metadata("not-a-valid-url")
+    assert bad_outcome.success is False
+    assert bad_outcome.error == "Invalid URL scheme"

@@ -1,6 +1,6 @@
 """Research tool layer for HackLens AI."""
 
-from hacklens.tools.extract import ContentExtractor, sanitize_untrusted_text
+from hacklens.tools.extract import ContentExtractor, ExtractionOutcome, sanitize_untrusted_text
 from hacklens.tools.registry import ToolPermissionError, ToolRegistry
 from hacklens.tools.search import SearchBudgetExhaustedError, SearchResult, SearchService
 from hacklens.tools.source_registry import (
@@ -12,6 +12,7 @@ from hacklens.tools.source_registry import (
 
 __all__ = [
     "ContentExtractor",
+    "ExtractionOutcome",
     "HACKATHON_SOURCES",
     "HackathonSource",
     "SearchBudgetExhaustedError",

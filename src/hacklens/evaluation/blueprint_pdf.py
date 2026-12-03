@@ -115,6 +115,26 @@ def export_blueprint_pdf(
     pdf.set_font("Helvetica", "I", 9.5)
     pdf.multi_cell(pdf.epw, 5.5, _safe_text(blueprint.team_adaptation_notes))
 
+    # 2. Table of Contents Page
+    pdf.add_page()
+    pdf.section_heading(1, "Table of Contents")
+    toc_entries = [
+        "2. Problem Statement",
+        "3. Problem Analysis",
+        "4. Research Findings",
+        "5. Existing Solution Comparison",
+        "6. Proposed Solution",
+        "7. System Architecture & Diagram",
+        "8. Technology Stack & Justifications",
+        "9. Database & API Design",
+        "10. Phased Implementation Roadmap",
+        "11. Hackathon MVP Scope & Strategy",
+        "12. Testing & Demonstration Strategy",
+        "13. Risks, Constraints & Limitations",
+        "14. References & Source URLs",
+    ]
+    pdf.bullet_list("", toc_entries)
+
     # Content Pages
     pdf.add_page()
 
@@ -168,25 +188,28 @@ def export_blueprint_pdf(
     pdf.multi_cell(pdf.epw, 4.5, _safe_text(arch.mermaid_diagram), fill=True)
     pdf.ln(3)
 
-    # 8. Technology Stack with Justifications
+    # 8. Technology Stack with Justifications (Structured Table)
     pdf.section_heading(8, "Technology Stack & Justifications")
-    for tech in blueprint.technology_stack:
+    if blueprint.technology_stack:
         pdf.set_x(pdf.l_margin)
-        pdf.set_font("Helvetica", "B", 10)
-        pdf.cell(pdf.epw, 6, _safe_text(f"{tech.category}: {tech.technology}"), new_x="LMARGIN", new_y="NEXT")
-        pdf.set_x(pdf.l_margin)
-        pdf.set_font("Helvetica", "", 9.5)
-        pdf.multi_cell(
-            pdf.epw,
-            5,
-            _safe_text(
-                f"Justification: {tech.justification}\n"
-                f"Responsibility: {tech.responsibility}\n"
-                f"Alternatives: {', '.join(tech.alternatives) or 'None'}\n"
-                f"Constraints: {tech.constraints}"
-            ),
-        )
-        pdf.ln(1.5)
+        pdf.set_font("Helvetica", size=8.5)
+        with pdf.table(
+            col_widths=(28, 30, 52, 45, 35),
+            headings_style=None,
+            text_align="LEFT",
+            line_height=4.5,
+        ) as table:
+            hdr = table.row()
+            for h in ("Category", "Technology", "Justification", "Responsibility", "Constraints"):
+                hdr.cell(h)
+            for tech in blueprint.technology_stack:
+                row = table.row()
+                row.cell(_safe_text(tech.category))
+                row.cell(_safe_text(tech.technology))
+                row.cell(_safe_text(tech.justification))
+                row.cell(_safe_text(tech.responsibility))
+                row.cell(_safe_text(tech.constraints))
+        pdf.ln(3)
 
     # 9. Database and API Design
     pdf.section_heading(9, "Database & API Design")

@@ -9,6 +9,7 @@ from hacklens.agents.blueprint_generator import BlueprintGenerator
 from hacklens.agents.document_intelligence import DocumentIntelligenceEngine, UploadedFilePayload
 from hacklens.agents.theme_intelligence import ThemeIntelligenceEngine
 from hacklens.config import ExecutionBudget, Settings, get_settings
+from hacklens.graph.blueprint_graph import build_blueprint_graph
 from hacklens.graph.nodes import GraphRuntimeContext
 from hacklens.graph.workflow import build_hacklens_graph
 from hacklens.llm.groq_client import BudgetedGroqClient
@@ -63,7 +64,7 @@ class ResearchService:
         problem_id: str,
         team_id: str | None = None,
     ) -> SolutionBlueprint | None:
-        """Research a problem statement and generate a team-aware SolutionBlueprint."""
+        """Research a problem statement via the dedicated Blueprint LangGraph workflow."""
         problem = self.repo.get_problem(problem_id)
         if not problem:
             return None
@@ -72,12 +73,23 @@ class ResearchService:
             teams = self.repo.list_team_profiles()
             team = next((t for t in teams if t.team_id == team_id), team)
         evidence = self.repo.list_evidence(problem_id=problem_id)
-        llm = BudgetedGroqClient(settings=self.settings)
-        search = SearchService(settings=self.settings)
-        gen = BlueprintGenerator(llm_client=llm, search_service=search)
-        bp = gen.generate(problem=problem, evidence_items=evidence, team=team)
-        self.repo.save_blueprint(bp)
-        return bp
+        checkpointer = get_sqlite_checkpointer(self.settings.hacklens_checkpoint_db_path)
+        graph = build_blueprint_graph(
+            repo=self.repo,
+            settings=self.settings,
+            checkpointer=checkpointer,
+        )
+        final_state = graph.invoke(
+            {
+                "problem_id": problem.problem_id,
+                "team_id": team.team_id,
+                "problem_dict": problem.model_dump(),
+                "team_dict": team.model_dump(),
+                "evidence_dicts": [e.model_dump() for e in evidence],
+            },
+            config={"configurable": {"thread_id": f"bp_{problem.problem_id}"}},
+        )
+        return SolutionBlueprint.model_validate(final_state["blueprint_dict"])
 
     def regenerate_blueprint_section(
         self,
