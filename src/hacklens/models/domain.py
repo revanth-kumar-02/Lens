@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Annotated, Any, Literal, Union
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -228,6 +228,15 @@ class DomainCoverageStat(BaseModel):
     relevant_kept: int = 0
     coverage_ratio: float = 0.0
     status: str = "pending"
+    # Discovery V2 separated coverage metrics
+    direct_queries_executed: int = 0
+    direct_relevant_kept: int = 0
+    cross_domain_matches: int = 0
+    research_evidence_count: int = 0
+    direct_coverage_ratio: float = 0.0
+    cross_domain_ratio: float = 0.0
+    research_coverage_ratio: float = 0.0
+    stopping_reason: str = ""
 
 
 class ThemeDiscoveryPlan(BaseModel):
@@ -316,6 +325,157 @@ class ProblemStatement(BaseModel):
     screening_notes: str = ""
     theme_relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
     matched_domains: list[str] = Field(default_factory=list)
+    discovered_under_domain: str = ""
+    discovery_query_strategy: str = ""
+    record_category: str = "competition_problem_statement"
+
+
+# --- Discovery Intelligence V2 Classification Models ---
+
+
+class DiscoveryRecordCategory(str, Enum):
+    COMPETITION_PROBLEM_STATEMENT = "competition_problem_statement"
+    REAL_WORLD_OPPORTUNITY = "real_world_opportunity"
+    SUPPORTING_RESEARCH_EVIDENCE = "supporting_research_evidence"
+
+
+class SupportingSourceType(str, Enum):
+    ACADEMIC_PAPER = "academic_paper"
+    TECHNICAL_ARTICLE = "technical_article"
+    EXISTING_PRODUCT = "existing_product"
+    GITHUB_REPOSITORY = "github_repository"
+    RESEARCH_REPORT = "research_report"
+    PROJECT_SHOWCASE = "project_showcase"
+
+
+class SourceAuthenticityAssessment(BaseModel):
+    """Independent assessment of whether a source is genuinely published by its claimed org."""
+
+    is_official_source: bool = False
+    authenticity_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    claimed_organization: str = ""
+    verified_domain: str = ""
+    verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    rationale: str = ""
+
+
+class ThemeRelevanceAssessment(BaseModel):
+    """Independent assessment of content alignment with the selected hackathon theme."""
+
+    theme_relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    semantic_similarity: float = Field(default=0.0, ge=0.0, le=1.0)
+    problem_alignment: float = Field(default=0.0, ge=0.0, le=1.0)
+    technical_alignment: float = Field(default=0.0, ge=0.0, le=1.0)
+    evidence_quality: float = Field(default=0.0, ge=0.0, le=1.0)
+    matched_domains: list[str] = Field(default_factory=list)
+    direct_domain: str | None = None
+    cross_domains: list[str] = Field(default_factory=list)
+    passed: bool = False
+    explanation: str = ""
+
+
+class CompetitionProblemStatement(BaseModel):
+    """Actual problem statement published by a competition organizer."""
+
+    record_kind: Literal["competition_problem_statement"] = "competition_problem_statement"
+    problem_id: str = Field(default_factory=lambda: new_id("cps"))
+    run_id: str = ""
+    title: str
+    description: str
+    organizer: str = "Unknown Organizer"
+    competition_name: str = "Unknown Competition"
+    original_source_url: str
+    additional_source_urls: list[str] = Field(default_factory=list)
+    publication_date: str | None = None
+    source_authenticity: SourceAuthenticityAssessment = Field(
+        default_factory=SourceAuthenticityAssessment
+    )
+    theme_relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    supporting_evidence: list[str] = Field(default_factory=list)
+    verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    matched_domains: list[str] = Field(default_factory=list)
+    direct_domain: str | None = None
+    cross_domains: list[str] = Field(default_factory=list)
+    relevance_explanation: str = ""
+    deduplication_key: str = ""
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class RealWorldProblemOpportunity(BaseModel):
+    """Real-world problem identified through research that can be developed into a hackathon project."""
+
+    record_kind: Literal["real_world_opportunity"] = "real_world_opportunity"
+    opportunity_id: str = Field(default_factory=lambda: new_id("opp"))
+    run_id: str = ""
+    title: str
+    problem_description: str
+    affected_stakeholders: list[str] = Field(default_factory=list)
+    real_world_context: str = ""
+    evidence: list[str] = Field(default_factory=list)
+    potential_solution_directions: list[str] = Field(default_factory=list)
+    original_source_url: str = ""
+    additional_source_urls: list[str] = Field(default_factory=list)
+    source_authenticity: SourceAuthenticityAssessment = Field(
+        default_factory=SourceAuthenticityAssessment
+    )
+    theme_relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    matched_domains: list[str] = Field(default_factory=list)
+    direct_domain: str | None = None
+    cross_domains: list[str] = Field(default_factory=list)
+    relevance_explanation: str = ""
+    deduplication_key: str = ""
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class SupportingResearchEvidence(BaseModel):
+    """Research material used to investigate a problem or opportunity."""
+
+    record_kind: Literal["supporting_research_evidence"] = "supporting_research_evidence"
+    evidence_id: str = Field(default_factory=lambda: new_id("sre"))
+    run_id: str = ""
+    title: str
+    source_url: str
+    source_type: SupportingSourceType = SupportingSourceType.TECHNICAL_ARTICLE
+    extracted_findings: str = ""
+    related_domains: list[str] = Field(default_factory=list)
+    related_problem_ids: list[str] = Field(default_factory=list)
+    relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    retrieval_metadata: dict[str, Any] = Field(default_factory=dict)
+    relevance_explanation: str = ""
+    deduplication_key: str = ""
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class ScheduledDiscoveryQuery(BaseModel):
+    """Structured 3D-scheduled discovery query specification (domain x source x strategy)."""
+
+    query_id: str = Field(default_factory=lambda: new_id("dq"))
+    domain_id: str
+    domain_name: str
+    source_id: str
+    source_name: str = ""
+    competition: str = ""
+    search_strategy: str
+    query: str
+    priority: float = Field(default=1.0, ge=0.0)
+    expected_record_categories: list[str] = Field(default_factory=list)
+    execution_status: str = "pending"  # pending | executed | skipped_budget | failed
+    keywords: list[str] = Field(default_factory=list)
+    domains: list[str] = Field(default_factory=list)
+
+
+DiscoveryRecord = Annotated[
+    Union[
+        CompetitionProblemStatement,
+        RealWorldProblemOpportunity,
+        SupportingResearchEvidence,
+    ],
+    Field(discriminator="record_kind"),
+]
 
 
 class DynamicAgentSpec(BaseModel):

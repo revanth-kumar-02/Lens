@@ -8,6 +8,25 @@ from urllib.parse import urlparse
 from hacklens.models.domain import SourceType, VerificationStatus
 
 
+DISCOVERY_STRATEGIES: tuple[str, ...] = (
+    "competition_problem_statements",
+    "real_world_problem_discovery",
+    "academic_research_discovery",
+    "existing_product_solution_discovery",
+    "open_source_implementation_discovery",
+    "previous_hackathon_challenge_discovery",
+)
+
+STRATEGY_EXPECTED_CATEGORIES: dict[str, tuple[str, ...]] = {
+    "competition_problem_statements": ("competition_problem_statement",),
+    "real_world_problem_discovery": ("real_world_opportunity", "supporting_research_evidence"),
+    "academic_research_discovery": ("supporting_research_evidence",),
+    "existing_product_solution_discovery": ("supporting_research_evidence", "real_world_opportunity"),
+    "open_source_implementation_discovery": ("supporting_research_evidence",),
+    "previous_hackathon_challenge_discovery": ("competition_problem_statement", "supporting_research_evidence"),
+}
+
+
 @dataclass(frozen=True)
 class HackathonSource:
     source_id: str
@@ -16,6 +35,7 @@ class HackathonSource:
     domains: tuple[str, ...]
     base_queries: tuple[str, ...]
     is_official: bool
+    supported_strategies: tuple[str, ...] = ()
 
 
 HACKATHON_SOURCES: dict[str, HackathonSource] = {
@@ -29,6 +49,10 @@ HACKATHON_SOURCES: dict[str, HackathonSource] = {
             '"Smart India Hackathon" "problem statement" ministry',
         ),
         is_official=True,
+        supported_strategies=(
+            "competition_problem_statements",
+            "previous_hackathon_challenge_discovery",
+        ),
     ),
     "mygov": HackathonSource(
         source_id="mygov",
@@ -40,6 +64,10 @@ HACKATHON_SOURCES: dict[str, HackathonSource] = {
             'site:mygov.in "problem statement" challenge India',
         ),
         is_official=True,
+        supported_strategies=(
+            "competition_problem_statements",
+            "real_world_problem_discovery",
+        ),
     ),
     "iit_nit": HackathonSource(
         source_id="iit_nit",
@@ -51,6 +79,10 @@ HACKATHON_SOURCES: dict[str, HackathonSource] = {
             '"NIT" hackathon "problem statement" India',
         ),
         is_official=False,
+        supported_strategies=(
+            "competition_problem_statements",
+            "previous_hackathon_challenge_discovery",
+        ),
     ),
     "unstop": HackathonSource(
         source_id="unstop",
@@ -62,6 +94,10 @@ HACKATHON_SOURCES: dict[str, HackathonSource] = {
             'site:unstop.com "innovation challenge" India',
         ),
         is_official=True,
+        supported_strategies=(
+            "competition_problem_statements",
+            "previous_hackathon_challenge_discovery",
+        ),
     ),
     "devfolio": HackathonSource(
         source_id="devfolio",
@@ -73,6 +109,10 @@ HACKATHON_SOURCES: dict[str, HackathonSource] = {
             'site:devfolio.co "problem statement" OR "bounty"',
         ),
         is_official=True,
+        supported_strategies=(
+            "competition_problem_statements",
+            "previous_hackathon_challenge_discovery",
+        ),
     ),
     "startup_corp": HackathonSource(
         source_id="startup_corp",
@@ -84,6 +124,41 @@ HACKATHON_SOURCES: dict[str, HackathonSource] = {
             'site:hackerearth.com/challenges/hackathon India "problem"',
         ),
         is_official=True,
+        supported_strategies=(
+            "competition_problem_statements",
+            "existing_product_solution_discovery",
+            "real_world_problem_discovery",
+        ),
+    ),
+    "web_research": HackathonSource(
+        source_id="web_research",
+        name="Real-World Industry & Public-Sector Research",
+        category="Real-World Context / Industry",
+        domains=(),
+        base_queries=("real-world industry challenge AI deployment",),
+        is_official=False,
+        supported_strategies=(
+            "real_world_problem_discovery",
+            "existing_product_solution_discovery",
+        ),
+    ),
+    "academic_research": HackathonSource(
+        source_id="academic_research",
+        name="Academic & Technical Research Literature",
+        category="Academic / Research",
+        domains=("arxiv.org", "ieee.org", "acm.org"),
+        base_queries=("site:arxiv.org",),
+        is_official=False,
+        supported_strategies=("academic_research_discovery",),
+    ),
+    "github_oss": HackathonSource(
+        source_id="github_oss",
+        name="Open-Source Repositories & Reference Implementations",
+        category="Open Source / GitHub",
+        domains=("github.com",),
+        base_queries=("site:github.com",),
+        is_official=False,
+        supported_strategies=("open_source_implementation_discovery",),
     ),
 }
 

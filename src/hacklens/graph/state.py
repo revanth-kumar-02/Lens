@@ -41,10 +41,23 @@ class HackLensState(TypedDict, total=False):
     queries_by_domain: dict[str, int]
     results_by_domain: dict[str, int]
 
-    # Discovery & normalization
+    # Discovery & normalization (V1 compatible + V2 separated collections)
     discovered_queries: list[dict[str, Any]]
+    executed_queries: list[str]
+    executed_query_specs: list[dict[str, Any]]
     raw_records: list[dict[str, Any]]
     problems: list[dict[str, Any]]
+    competition_problem_statements: list[dict[str, Any]]
+    real_world_opportunities: list[dict[str, Any]]
+    supporting_research_evidence: list[dict[str, Any]]
+    rejected_candidates: list[dict[str, Any]]
+    domain_search_coverage: list[dict[str, Any]]
+    direct_domain_coverage: dict[str, float]
+    cross_domain_coverage: dict[str, float]
+    search_provider_metrics: dict[str, Any]
+    discovery_quality_metrics: dict[str, Any]
+    discovery_stopping_reason: str
+    duplicates_removed_count: int
 
     # Dynamic orchestration & parallel map-reduce
     pending_tasks: list[dict[str, Any]]

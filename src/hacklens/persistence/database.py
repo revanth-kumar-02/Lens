@@ -8,16 +8,21 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from pydantic import TypeAdapter
+
 from hacklens.models.domain import (
     AgentExecutionStatus,
     AgentTask,
+    CompetitionProblemStatement,
     ConversationSession,
+    DiscoveryRecord,
     DocumentExtractionResult,
     DynamicAgentSpec,
     EpistemicStatus,
     Evaluation,
     Evidence,
     ProblemStatement,
+    RealWorldProblemOpportunity,
     RecommendationCategory,
     ReplanEvent,
     ResearchRun,
@@ -26,11 +31,14 @@ from hacklens.models.domain import (
     SolutionBlueprint,
     SolutionProposal,
     SourceType,
+    SupportingResearchEvidence,
     TeamProfile,
     ThemeDiscoveryPlan,
     VerificationStatus,
     utc_now_iso,
 )
+
+_DISCOVERY_RECORD_ADAPTER: TypeAdapter[DiscoveryRecord] = TypeAdapter(DiscoveryRecord)
 
 
 SCHEMA_SQL = """
@@ -226,6 +234,17 @@ CREATE TABLE IF NOT EXISTS evaluations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_eval_run_problem ON evaluations(run_id, problem_id);
+
+CREATE TABLE IF NOT EXISTS discovery_records (
+    record_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    record_kind TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES research_runs(run_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_discovery_run_kind ON discovery_records(run_id, record_kind);
 """
 
 
@@ -595,6 +614,75 @@ class HackLensRepository:
                 "SELECT * FROM problem_statements WHERE problem_id = ?", (problem_id,)
             ).fetchone()
         return self._row_to_problem(row) if row else None
+
+    def save_discovery_records(
+        self,
+        run_id: str,
+        competition_problems: list[CompetitionProblemStatement] | None = None,
+        opportunities: list[RealWorldProblemOpportunity] | None = None,
+        supporting_evidence: list[SupportingResearchEvidence] | None = None,
+    ) -> None:
+        """Persist Discovery Intelligence V2 typed records natively."""
+        rows: list[tuple[str, str, str, str, str]] = []
+        for cp in competition_problems or []:
+            cp.run_id = run_id
+            rows.append((cp.problem_id, run_id, cp.record_kind, cp.model_dump_json(), cp.created_at))
+        for opp in opportunities or []:
+            opp.run_id = run_id
+            rows.append((opp.opportunity_id, run_id, opp.record_kind, opp.model_dump_json(), opp.created_at))
+        for ev in supporting_evidence or []:
+            ev.run_id = run_id
+            rows.append((ev.evidence_id, run_id, ev.record_kind, ev.model_dump_json(), ev.created_at))
+        if not rows:
+            return
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO discovery_records (record_id, run_id, record_kind, payload_json, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(record_id) DO UPDATE SET
+                    payload_json=excluded.payload_json,
+                    record_kind=excluded.record_kind
+                """,
+                rows,
+            )
+
+    def list_discovery_records(
+        self, run_id: str, record_kind: str | None = None
+    ) -> list[DiscoveryRecord]:
+        with self._connect() as conn:
+            if record_kind:
+                rows = conn.execute(
+                    "SELECT payload_json FROM discovery_records WHERE run_id = ? AND record_kind = ? ORDER BY created_at DESC",
+                    (run_id, record_kind),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT payload_json FROM discovery_records WHERE run_id = ? ORDER BY created_at DESC",
+                    (run_id,),
+                ).fetchall()
+        return [_DISCOVERY_RECORD_ADAPTER.validate_json(r["payload_json"]) for r in rows]
+
+    def list_competition_problem_statements(self, run_id: str) -> list[CompetitionProblemStatement]:
+        return [
+            r
+            for r in self.list_discovery_records(run_id, "competition_problem_statement")
+            if isinstance(r, CompetitionProblemStatement)
+        ]
+
+    def list_real_world_opportunities(self, run_id: str) -> list[RealWorldProblemOpportunity]:
+        return [
+            r
+            for r in self.list_discovery_records(run_id, "real_world_opportunity")
+            if isinstance(r, RealWorldProblemOpportunity)
+        ]
+
+    def list_supporting_research_evidence(self, run_id: str) -> list[SupportingResearchEvidence]:
+        return [
+            r
+            for r in self.list_discovery_records(run_id, "supporting_research_evidence")
+            if isinstance(r, SupportingResearchEvidence)
+        ]
 
     @staticmethod
     def _row_to_problem(row: sqlite3.Row) -> ProblemStatement:

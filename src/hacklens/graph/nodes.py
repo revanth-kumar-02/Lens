@@ -9,6 +9,16 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
+from hacklens.agents.discovery_classifier import (
+    classify_discovery_record,
+    compute_discovery_quality_metrics,
+    deduplicate_semantic_records,
+    link_research_evidence,
+)
+from hacklens.agents.discovery_scheduler import (
+    build_3d_query_pool,
+    select_next_adaptive_batch,
+)
 from hacklens.agents.factory import DynamicAgentFactory
 from hacklens.agents.planner import InvestigationPlanner
 from hacklens.agents.runner import DynamicAgentRunner
@@ -27,13 +37,17 @@ from hacklens.llm.groq_client import BudgetedGroqClient
 from hacklens.models.domain import (
     AgentExecutionStatus,
     AgentTask,
+    CompetitionProblemStatement,
     Evaluation,
     Evidence,
     ProblemStatement,
+    RealWorldProblemOpportunity,
     ReplanEvent,
     ResearchStatus,
     RunMetrics,
+    ScheduledDiscoveryQuery,
     SolutionProposal,
+    SupportingResearchEvidence,
     TeamProfile,
     ThemeDiscoveryPlan,
 )
@@ -140,53 +154,43 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
         ctx.repo.update_run_status(run_id, ResearchStatus.DISCOVERING, "discover_sources")
         selected = state.get("selected_sources") or list(HACKATHON_SOURCES.keys())
         plan_dict = state.get("theme_plan_dict")
+        executed_set = {q.strip().lower() for q in state.get("executed_queries", [])}
 
         planned_queries: list[dict[str, Any]] = []
         if plan_dict:
             plan = ThemeDiscoveryPlan.model_validate(plan_dict)
-            sorted_domains = sorted(
-                [d for d in plan.domains if not d.deprioritized],
-                key=lambda d: (d.search_priority, -d.relevance_score),
+            pool = build_3d_query_pool(
+                plan=plan,
+                selected_sources=selected,
+                executed_queries=executed_set,
             )
-            for dom in sorted_domains:
-                for sid in selected:
-                    src = HACKATHON_SOURCES.get(sid)
-                    if not src:
-                        continue
-                    queries_for_src = dom.source_queries.get(sid) or [
-                        f'{src.base_queries[0]} {dom.name}' if src.base_queries else dom.name
-                    ]
-                    for q in queries_for_src[:1]:
-                        planned_queries.append(
-                            {
-                                "source_id": src.source_id,
-                                "source_name": src.name,
-                                "competition": src.name,
-                                "category": dom.name,
-                                "domain_name": dom.name,
-                                "keywords": list(dom.keywords),
-                                "domains": list(src.domains),
-                                "query": q,
-                            }
-                        )
+            planned_queries = [q.model_dump() for q in pool]
         else:
             user_query = state.get("query", "").strip()
+            seen_q: set[str] = set(executed_set)
             for src_id in selected:
                 src = HACKATHON_SOURCES.get(src_id)
                 if not src:
                     continue
                 for base_q in src.base_queries:
                     q = f"{user_query} {base_q}".strip() if user_query else base_q
+                    norm_q = q.strip().lower()
+                    if norm_q in seen_q:
+                        continue
+                    seen_q.add(norm_q)
                     planned_queries.append(
-                        {
-                            "source_id": src.source_id,
-                            "source_name": src.name,
-                            "competition": src.name,
-                            "category": src.category,
-                            "domain_name": src.category,
-                            "domains": list(src.domains),
-                            "query": q,
-                        }
+                        ScheduledDiscoveryQuery(
+                            domain_id="general",
+                            domain_name=src.category,
+                            source_id=src.source_id,
+                            source_name=src.name,
+                            competition=src.name,
+                            search_strategy="competition_problem_statements",
+                            query=q,
+                            priority=1.0,
+                            expected_record_categories=["competition_problem_statement"],
+                            domains=list(src.domains),
+                        ).model_dump()
                     )
         return {
             "discovered_queries": planned_queries,
@@ -197,21 +201,68 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
         run_id = state["run_id"]
         ctx.repo.update_run_status(run_id, ResearchStatus.DISCOVERING, "collect_problem_statements")
         target_batch = min(50, max(1, int(state.get("requested_batch_size", 50))))
-        queries = state.get("discovered_queries", [])
+        raw_pool = state.get("discovered_queries", [])
+        executed_queries: list[str] = list(state.get("executed_queries", []))
+        executed_specs: list[dict[str, Any]] = list(state.get("executed_query_specs", []))
+        executed_set = {q.strip().lower() for q in executed_queries}
         raw_records: list[dict[str, Any]] = list(state.get("raw_records", []))
         q_by_dom: dict[str, int] = dict(state.get("queries_by_domain", {}))
         r_by_dom: dict[str, int] = dict(state.get("results_by_domain", {}))
 
-        per_query = max(3, min(10, (target_batch // max(1, len(queries))) + 2))
-        max_workers = max(1, min(ctx.budget.max_concurrent_tasks, len(queries) or 1))
+        pool: list[ScheduledDiscoveryQuery] = []
+        for qi in raw_pool:
+            q_text = str(qi.get("query", "")).strip()
+            if not q_text or q_text.lower() in executed_set:
+                continue
+            if "domain_id" in qi and "search_strategy" in qi:
+                pool.append(ScheduledDiscoveryQuery.model_validate(qi))
+            else:
+                pool.append(
+                    ScheduledDiscoveryQuery(
+                        domain_id=str(qi.get("domain_id", "dom")),
+                        domain_name=str(qi.get("domain_name", qi.get("category", "General"))),
+                        source_id=str(qi.get("source_id", "sih")),
+                        source_name=str(qi.get("source_name", "Hackathon Source")),
+                        competition=str(qi.get("competition", "Indian Hackathon")),
+                        search_strategy=str(qi.get("search_strategy", qi.get("strategy", "competition_problem_statements"))),
+                        query=q_text,
+                        keywords=list(qi.get("keywords", [])),
+                        domains=list(qi.get("domains", [])),
+                    )
+                )
 
-        def _run_query(q_info: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        # Adaptive mini-batch execution loop (recalculates priorities after each batch)
+        discovery_cap = max(5, int(ctx.budget.search_budget * 0.45))
+        remaining_budget = max(0, ctx.budget.search_budget - ctx.search.search_calls)
+        max_to_run = min(discovery_cap, remaining_budget, len(pool))
+        per_query = max(3, min(8, (target_batch // max(1, max_to_run or 1)) + 2))
+
+        source_counts: dict[str, int] = {}
+        strategy_counts: dict[str, int] = {}
+        source_yields: dict[str, float] = {}
+        for sp in executed_specs:
+            sid = sp.get("source_id", "")
+            st = sp.get("search_strategy", "")
+            if sid:
+                source_counts[sid] = source_counts.get(sid, 0) + 1
+                rcnt = int(sp.get("result_count", 0))
+                source_yields[sid] = 0.8 if rcnt > 0 else 0.15
+            if st:
+                strategy_counts[st] = strategy_counts.get(st, 0) + 1
+
+        category_counts: dict[str, int] = {
+            "competition_problem_statement": len(state.get("competition_problem_statements", [])),
+            "real_world_opportunity": len(state.get("real_world_opportunities", [])),
+            "supporting_research_evidence": len(state.get("supporting_research_evidence", [])),
+        }
+
+        def _run_query(q_spec: ScheduledDiscoveryQuery) -> tuple[ScheduledDiscoveryQuery, list[dict[str, Any]]]:
             res_list: list[dict[str, Any]] = []
             try:
                 results = ctx.search.search(
-                    query=q_info["query"],
+                    query=q_spec.query,
                     max_results=per_query,
-                    domain_keywords=q_info.get("keywords", []),
+                    domain_keywords=q_spec.keywords,
                 )
                 for r in results:
                     if not r.url or not r.title:
@@ -222,34 +273,75 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                             "description": r.snippet,
                             "source_url": r.url,
                             "publication_date": r.published_date,
-                            "competition": q_info["competition"],
-                            "theme": q_info["category"],
-                            "organizer": q_info["source_name"],
+                            "competition": q_spec.competition or q_spec.source_name,
+                            "theme": q_spec.domain_name,
+                            "organizer": q_spec.source_name,
+                            "discovered_under_domain": q_spec.domain_name,
+                            "discovery_query_strategy": q_spec.search_strategy,
+                            "source_id": q_spec.source_id,
                         }
                     )
+                q_spec.execution_status = "executed"
             except Exception as exc:
-                logger.warning("Discovery query failed (%s): %s", q_info["query"], exc)
-            return q_info, res_list
+                q_spec.execution_status = "failed"
+                logger.warning("Discovery query failed (%s): %s", q_spec.query, exc)
+            return q_spec, res_list
 
-        # Reserve at most 40% of remaining search budget for discovery so investigation agents aren't starved
-        discovery_cap = max(4, int(ctx.budget.search_budget * 0.4))
-        remaining_budget = max(0, ctx.budget.search_budget - ctx.search.search_calls)
-        budget_capped_queries = queries[: min(discovery_cap, remaining_budget)]
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(_run_query, qi) for qi in budget_capped_queries]
-            for fut in as_completed(futures):
-                q_info, recs = fut.result()
-                dname = q_info.get("domain_name", q_info.get("category", "General"))
-                q_by_dom[dname] = q_by_dom.get(dname, 0) + 1
-                r_by_dom[dname] = r_by_dom.get(dname, 0) + len(recs)
-                raw_records.extend(recs)
-                if len(raw_records) >= target_batch * 2:
-                    break
+        ran_total = 0
+        mini_batch_size = max(1, min(3, ctx.budget.max_concurrent_tasks))
+        while ran_total < max_to_run:
+            step_size = min(mini_batch_size, max_to_run - ran_total)
+            batch = select_next_adaptive_batch(
+                pool,
+                batch_size=step_size,
+                domain_counts=q_by_dom,
+                source_counts=source_counts,
+                strategy_counts=strategy_counts,
+                category_counts=category_counts,
+                source_yields=source_yields,
+            )
+            if not batch:
+                break
+            with ThreadPoolExecutor(max_workers=len(batch)) as executor:
+                futures = [executor.submit(_run_query, qi) for qi in batch]
+                for fut in as_completed(futures):
+                    q_spec, recs = fut.result()
+                    ran_total += 1
+                    executed_queries.append(q_spec.query)
+                    spec_dump = q_spec.model_dump()
+                    spec_dump["result_count"] = len(recs)
+                    executed_specs.append(spec_dump)
+
+                    dname = q_spec.domain_name or "General"
+                    q_by_dom[dname] = q_by_dom.get(dname, 0) + 1
+                    r_by_dom[dname] = r_by_dom.get(dname, 0) + len(recs)
+                    source_counts[q_spec.source_id] = source_counts.get(q_spec.source_id, 0) + 1
+                    strategy_counts[q_spec.search_strategy] = strategy_counts.get(q_spec.search_strategy, 0) + 1
+                    source_yields[q_spec.source_id] = 0.85 if recs else 0.15
+                    for cat in q_spec.expected_record_categories:
+                        category_counts[cat] = category_counts.get(cat, 0) + len(recs)
+                    raw_records.extend(recs)
+            if len(raw_records) >= target_batch * 2:
+                break
+
+        if not pool:
+            stopping_reason = "All generated non-duplicate queries have been executed."
+        elif ran_total < len(pool):
+            stopping_reason = (
+                f"Discovery budget cap reached ({ran_total}/{len(pool)} "
+                f"queries executed; remaining_budget={max(0, ctx.budget.search_budget - ctx.search.search_calls)})."
+            )
+        else:
+            stopping_reason = "All scheduled discovery queries completed."
 
         return {
             "raw_records": raw_records,
+            "executed_queries": executed_queries,
+            "executed_query_specs": executed_specs,
             "queries_by_domain": q_by_dom,
             "results_by_domain": r_by_dom,
+            "discovery_stopping_reason": stopping_reason,
+            "search_provider_metrics": ctx.search.orchestrator.get_metrics_summary(),
             "current_stage": "collect_problem_statements",
         }
 
@@ -259,36 +351,134 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
         plan_dict = state.get("theme_plan_dict")
         plan = ThemeDiscoveryPlan.model_validate(plan_dict) if plan_dict else None
 
-        normalized: list[dict[str, Any]] = []
+        normalized_problems: list[dict[str, Any]] = []
+        comp_statements: list[dict[str, Any]] = []
+        opportunities: list[dict[str, Any]] = []
+        research_evidence: list[dict[str, Any]] = []
+        rejected: list[dict[str, Any]] = []
+
         for raw in state.get("raw_records", []):
             title = sanitize_untrusted_text(raw.get("title", ""), max_chars=220)
             desc = sanitize_untrusted_text(raw.get("description", ""), max_chars=2000)
             url = str(raw.get("source_url", "")).strip()
             if not title or not url:
                 continue
-            is_official, ver_status = classify_source_provenance(url)
             comp = str(raw.get("competition", "Indian Hackathon")).strip()
-            prob = ProblemStatement(
+            organizer = str(raw.get("organizer", "Unknown Organizer"))
+            under_dom = str(raw.get("discovered_under_domain", ""))
+            strategy = str(raw.get("discovery_query_strategy", ""))
+            dedup_key = _normalize_dedup_key(title, comp)
+
+            classified, rel, auth, reason = classify_discovery_record(
                 run_id=run_id,
                 title=title,
                 description=desc or title,
-                organizer=str(raw.get("organizer", "Unknown Organizer")),
-                competition=comp,
-                theme=str(raw.get("theme", "General")),
                 source_url=url,
-                is_official_source=is_official,
+                organizer=organizer,
+                competition=comp,
                 publication_date=raw.get("publication_date"),
-                verification_status=ver_status,
-                deduplication_key=_normalize_dedup_key(title, comp),
+                plan=plan,
+                discovered_under_domain=under_dom,
+                discovery_query_strategy=strategy,
+                deduplication_key=dedup_key,
             )
-            if plan is not None:
-                rel_score, matched = ctx.theme_engine.score_theme_relevance(prob, plan)
-                prob.theme_relevance_score = rel_score
-                prob.matched_domains = matched
-            normalized.append(prob.model_dump())
+
+            if classified is None:
+                rejected.append(
+                    {
+                        "title": title,
+                        "source_url": url,
+                        "competition": comp,
+                        "theme_relevance_score": rel.theme_relevance_score,
+                        "confidence": rel.confidence,
+                        "is_official_source": auth.is_official_source,
+                        "discovered_under_domain": under_dom,
+                        "reason": reason,
+                    }
+                )
+                normalized_problems.append(
+                    ProblemStatement(
+                        run_id=run_id,
+                        title=title,
+                        description=desc or title,
+                        organizer=organizer,
+                        competition=comp,
+                        theme=str(raw.get("theme", "General")),
+                        source_url=url,
+                        is_official_source=auth.is_official_source,
+                        publication_date=raw.get("publication_date"),
+                        verification_status=auth.verification_status,
+                        deduplication_key=dedup_key,
+                        screening_passed=False,
+                        screening_notes=reason,
+                        theme_relevance_score=rel.theme_relevance_score,
+                        matched_domains=rel.matched_domains,
+                        discovered_under_domain=under_dom,
+                        discovery_query_strategy=strategy,
+                        record_category="rejected",
+                    ).model_dump()
+                )
+                continue
+
+            if isinstance(classified, SupportingResearchEvidence):
+                research_evidence.append(classified.model_dump())
+                continue
+
+            if isinstance(classified, CompetitionProblemStatement):
+                comp_statements.append(classified.model_dump())
+                prob = ProblemStatement(
+                    problem_id=classified.problem_id,
+                    run_id=run_id,
+                    title=classified.title,
+                    description=classified.description,
+                    organizer=classified.organizer,
+                    competition=classified.competition_name,
+                    theme=str(raw.get("theme", "General")),
+                    source_url=classified.original_source_url,
+                    is_official_source=auth.is_official_source,
+                    publication_date=classified.publication_date,
+                    verification_status=classified.verification_status,
+                    deduplication_key=dedup_key,
+                    screening_passed=True,
+                    screening_notes=classified.relevance_explanation,
+                    theme_relevance_score=classified.theme_relevance_score,
+                    matched_domains=classified.matched_domains,
+                    discovered_under_domain=under_dom,
+                    discovery_query_strategy=strategy,
+                    record_category="competition_problem_statement",
+                )
+                normalized_problems.append(prob.model_dump())
+            elif isinstance(classified, RealWorldProblemOpportunity):
+                opportunities.append(classified.model_dump())
+                prob = ProblemStatement(
+                    problem_id=classified.opportunity_id,
+                    run_id=run_id,
+                    title=classified.title,
+                    description=classified.problem_description,
+                    organizer=organizer,
+                    competition="Real-World Opportunity",
+                    theme=str(raw.get("theme", "General")),
+                    source_url=classified.original_source_url,
+                    is_official_source=auth.is_official_source,
+                    publication_date=raw.get("publication_date"),
+                    verification_status=auth.verification_status,
+                    deduplication_key=dedup_key,
+                    screening_passed=True,
+                    screening_notes=classified.relevance_explanation,
+                    theme_relevance_score=classified.theme_relevance_score,
+                    matched_domains=classified.matched_domains,
+                    discovered_under_domain=under_dom,
+                    discovery_query_strategy=strategy,
+                    record_category="real_world_opportunity",
+                )
+                normalized_problems.append(prob.model_dump())
 
         return {
-            "problems": normalized,
+            "problems": normalized_problems,
+            "competition_problem_statements": comp_statements,
+            "real_world_opportunities": opportunities,
+            "supporting_research_evidence": research_evidence,
+            "rejected_candidates": rejected,
             "current_stage": "normalize_records",
         }
 
@@ -311,12 +501,34 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
 
         deduped = list(by_key.values())[:target_batch]
         ctx.repo.save_problems(deduped)
+
+        dedup_cps, rem_cps = deduplicate_semantic_records(
+            state.get("competition_problem_statements", []),
+            url_field="original_source_url",
+            text_fields=("title", "description"),
+        )
+        dedup_opp, rem_opp = deduplicate_semantic_records(
+            state.get("real_world_opportunities", []),
+            url_field="original_source_url",
+            text_fields=("title", "problem_description"),
+        )
+        dedup_ev, rem_ev = deduplicate_semantic_records(
+            state.get("supporting_research_evidence", []),
+            url_field="source_url",
+            text_fields=("title", "extracted_findings"),
+        )
+
         return {
             "problems": [p.model_dump() for p in deduped],
+            "competition_problem_statements": dedup_cps,
+            "real_world_opportunities": dedup_opp,
+            "supporting_research_evidence": dedup_ev,
+            "duplicates_removed_count": rem_cps + rem_opp + rem_ev,
             "current_stage": "deduplicate_records",
         }
 
     def screen_candidates(state: HackLensState) -> dict[str, Any]:
+        run_id = state["run_id"]
         plan_dict = state.get("theme_plan_dict")
         plan = ThemeDiscoveryPlan.model_validate(plan_dict) if plan_dict else None
         target_batch = min(50, max(1, int(state.get("requested_batch_size", 50))))
@@ -335,61 +547,112 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                 )
             else:
                 p.screening_passed = True
-                p.screening_notes = "Passed initial quality, provenance, and theme-relevance screen."
+                if not p.screening_notes:
+                    p.screening_notes = "Passed initial quality, provenance, and theme-relevance screen."
                 passed_count += 1
             screened.append(p)
         ctx.repo.save_problems(screened)
 
+        # Link supporting research evidence to competition problem statements and opportunities
+        cps_objs = [
+            CompetitionProblemStatement.model_validate(d)
+            for d in state.get("competition_problem_statements", [])
+        ]
+        opp_objs = [
+            RealWorldProblemOpportunity.model_validate(d)
+            for d in state.get("real_world_opportunities", [])
+        ]
+        ev_objs = [
+            SupportingResearchEvidence.model_validate(d)
+            for d in state.get("supporting_research_evidence", [])
+        ]
+        link_research_evidence(cps_objs, opp_objs, ev_objs)
+
+        if hasattr(ctx.repo, "save_discovery_records"):
+            ctx.repo.save_discovery_records(
+                run_id=run_id,
+                competition_problems=cps_objs,
+                opportunities=opp_objs,
+                supporting_evidence=ev_objs,
+            )
+
+        research_by_domain: dict[str, int] = {}
+        for ev in ev_objs:
+            for dname in ev.related_domains:
+                research_by_domain[dname] = research_by_domain.get(dname, 0) + 1
+
         needs_disc_replan = False
         updated_plan_dict = plan_dict
+        direct_cov: dict[str, float] = {}
+        cross_cov: dict[str, float] = {}
+        cov_list: list[dict[str, Any]] = []
         if plan is not None:
             remaining_search = max(0, ctx.budget.search_budget - ctx.search.search_calls)
-            _, uncovered = ctx.theme_engine.compute_coverage_and_replan(
+            stats, uncovered = ctx.theme_engine.compute_coverage_and_replan(
                 plan=plan,
                 problems=screened,
                 queries_by_domain=state.get("queries_by_domain", {}),
                 results_by_domain=state.get("results_by_domain", {}),
                 remaining_search_budget=remaining_search,
+                research_by_domain=research_by_domain,
             )
             ctx.repo.save_theme_plan(plan)
             updated_plan_dict = plan.model_dump()
+            cov_list = [s.model_dump() for s in stats]
+            direct_cov = {s.domain_name: s.direct_coverage_ratio for s in stats}
+            cross_cov = {s.domain_name: s.cross_domain_ratio for s in stats}
             disc_cycle = state.get("discovery_replan_cycle", 0)
             if passed_count < target_batch and uncovered and disc_cycle < 1 and remaining_search > 0:
                 needs_disc_replan = True
 
+        from hacklens.tools.source_registry import DISCOVERY_STRATEGIES
+
+        quality_metrics = compute_discovery_quality_metrics(
+            raw_count=len(state.get("raw_records", [])),
+            duplicates_removed=int(state.get("duplicates_removed_count", 0)),
+            cps_list=cps_objs,
+            opp_list=opp_objs,
+            ev_list=ev_objs,
+            executed_query_specs=state.get("executed_query_specs", []),
+            all_domains=[d.name for d in plan.domains] if plan is not None else [],
+            all_strategies=DISCOVERY_STRATEGIES,
+        )
+
         return {
             "problems": [p.model_dump() for p in screened],
+            "competition_problem_statements": [c.model_dump() for c in cps_objs],
+            "real_world_opportunities": [o.model_dump() for o in opp_objs],
+            "supporting_research_evidence": [e.model_dump() for e in ev_objs],
             "theme_plan_dict": updated_plan_dict,
+            "domain_search_coverage": cov_list,
+            "direct_domain_coverage": direct_cov,
+            "cross_domain_coverage": cross_cov,
+            "search_provider_metrics": ctx.search.orchestrator.get_metrics_summary(),
+            "discovery_quality_metrics": quality_metrics,
             "needs_discovery_replan": needs_disc_replan,
             "current_stage": "screen_candidates",
         }
 
     def replan_discovery(state: HackLensState) -> dict[str, Any]:
         next_cycle = state.get("discovery_replan_cycle", 0) + 1
-        selected = state.get("selected_sources") or list(HACKATHON_SOURCES.keys())
         plan = ThemeDiscoveryPlan.model_validate(state["theme_plan_dict"])
         uncovered_domains = [
             d for d in plan.domains
-            if not d.deprioritized and any(s.domain_name == d.name and s.status == "uncovered" for s in plan.coverage_stats)
+            if not d.deprioritized
+            and any(
+                s.domain_name == d.name and s.status in ("uncovered", "unsearched")
+                for s in plan.coverage_stats
+            )
         ]
+        existing_queries = {q.strip().lower() for q in state.get("executed_queries", [])}
         replan_queries: list[dict[str, Any]] = []
         for dom in uncovered_domains[:3]:
-            for sid in selected[:2]:
-                src = HACKATHON_SOURCES.get(sid)
-                if not src:
-                    continue
-                q = f'{src.base_queries[0]} "{dom.name}"' if src.base_queries else dom.name
-                replan_queries.append(
-                    {
-                        "source_id": src.source_id,
-                        "source_name": src.name,
-                        "competition": src.name,
-                        "category": dom.name,
-                        "domain_name": dom.name,
-                        "domains": list(src.domains),
-                        "query": q,
-                    }
-                )
+            alt = ctx.theme_engine.generate_alternative_domain_queries(
+                domain=dom,
+                theme=plan.interpretation.theme,
+                existing_queries=existing_queries,
+            )
+            replan_queries.extend(alt[:2])
         return {
             "discovered_queries": replan_queries,
             "discovery_replan_cycle": next_cycle,

@@ -186,18 +186,68 @@ class ThemeIntelligenceEngine:
 
         for dom, w in zip(domains, weights):
             dom.allocated_budget = max(1, round((w / total_w) * usable_budget))
-            kw_part = " OR ".join(f'"{k}"' for k in dom.keywords[:3]) if dom.keywords else f'"{dom.name}"'
+            kw_list = [k for k in dom.keywords[:3] if k.strip()]
+            kw_part = " OR ".join(f'"{k}"' for k in kw_list) if kw_list else f'"{dom.name}"'
+            primary_kw = kw_list[0] if kw_list else dom.name
             sub_part = dom.subdomains[0] if dom.subdomains else dom.name
             source_queries: dict[str, list[str]] = {}
             for sid in sources:
                 src = HACKATHON_SOURCES.get(sid)
                 if not src:
                     continue
-                dom_filter = f"site:{src.domains[0]}" if src.domains else ""
-                q = f'{dom_filter} "{dom.name}" ({kw_part}) "problem statement"'.strip()
-                q_sub = f'{src.base_queries[0]} {sub_part}'.strip() if src.base_queries else f'{dom.name} {sub_part} hackathon'
-                source_queries[sid] = [q, q_sub]
+                if src.source_id in ("sih", "mygov") and src.domains:
+                    # Selective site filter on official portals, paired with domain keywords
+                    q_comp = f'site:{src.domains[0]} ({kw_part})'
+                    q_broad = f'{src.name.split("(")[0].strip()} {primary_kw} problem statement'
+                elif src.source_id == "iit_nit":
+                    q_comp = f'("IIT" OR "NIT") hackathon {primary_kw} problem statement'
+                    q_broad = f'{sub_part} university AI hackathon challenge India'
+                elif src.source_id in ("unstop", "devfolio") and src.domains:
+                    q_comp = f'site:{src.domains[0]} {primary_kw} hackathon track'
+                    q_broad = f'{sub_part} {primary_kw} hackathon problem'
+                else:
+                    # Unfiltered semantic / real-world / sector queries (no restrictive site:)
+                    q_comp = f'{primary_kw} real-world problem challenge AI deployment'
+                    q_broad = f'{sub_part} healthcare OR finance OR enterprise AI problem'
+                source_queries[sid] = [q_comp.strip(), q_broad.strip()]
             dom.source_queries = source_queries
+
+    @staticmethod
+    def generate_alternative_domain_queries(
+        domain: TechnicalDomain,
+        theme: str,
+        existing_queries: set[str],
+    ) -> list[dict[str, Any]]:
+        """Generate fresh semantic, sector, and past-hackathon query formulations for uncovered domains."""
+        kw = domain.keywords[0] if domain.keywords else domain.name
+        sub = domain.subdomains[0] if domain.subdomains else domain.name
+        candidates = [
+            ("real_world_problem", f"{kw} real-world industry challenge AI bottleneck"),
+            ("application_sector", f"{sub} healthcare financial compliance AI problem"),
+            ("previous_hackathon", f"{kw} hackathon problem statement India winning solution"),
+            ("domain_specific", f"{domain.name} {kw} technical challenge"),
+            ("exact_theme", f"{theme} {kw} challenge"),
+        ]
+        out: list[dict[str, Any]] = []
+        for strategy, q in candidates:
+            norm_q = q.strip().lower()
+            if norm_q in existing_queries:
+                continue
+            existing_queries.add(norm_q)
+            out.append(
+                {
+                    "source_id": "semantic_replan",
+                    "source_name": "Adaptive Semantic Discovery",
+                    "competition": "Cross-Source Discovery",
+                    "category": domain.name,
+                    "domain_name": domain.name,
+                    "keywords": list(domain.keywords),
+                    "domains": [],
+                    "strategy": strategy,
+                    "query": q.strip(),
+                }
+            )
+        return out
 
     @staticmethod
     def _synthesize_dynamic_theme_plan(
@@ -332,30 +382,16 @@ class ThemeIntelligenceEngine:
         problem: ProblemStatement,
         plan: ThemeDiscoveryPlan,
     ) -> tuple[float, list[str]]:
-        """Score how well a discovered problem statement aligns with the theme and its domains."""
-        text = f"{problem.title} {problem.description}".lower()
-        concept_hits = sum(
-            1 for c in plan.interpretation.technical_concepts if c.lower() in text
+        """Score how well a discovered record aligns with the theme and its domains."""
+        from hacklens.agents.discovery_classifier import evaluate_theme_relevance
+
+        assessment = evaluate_theme_relevance(
+            title=problem.title,
+            description=problem.description,
+            plan=plan,
+            discovered_under_domain=problem.discovered_under_domain,
         )
-        theme_tokens = [
-            t.lower()
-            for t in re.findall(r"[A-Za-z][A-Za-z0-9\-]{2,}", plan.interpretation.theme)
-            if t.lower() not in _STOPWORDS
-        ]
-        theme_hits = sum(1 for t in theme_tokens if t in text)
-
-        matched_domains: list[str] = []
-        for dom in plan.domains:
-            dom_terms = [dom.name.lower(), *[k.lower() for k in dom.keywords], *[s.lower() for s in dom.subdomains]]
-            if any(term in text for term in dom_terms if term):
-                matched_domains.append(dom.name)
-
-        concept_ratio = concept_hits / max(1, len(plan.interpretation.technical_concepts))
-        theme_ratio = theme_hits / max(1, len(theme_tokens))
-        domain_ratio = len(matched_domains) / max(1, len(plan.domains))
-
-        score = min(1.0, round(0.45 * theme_ratio + 0.30 * concept_ratio + 0.25 * min(1.0, domain_ratio * 2), 3))
-        return score, matched_domains
+        return assessment.theme_relevance_score, assessment.matched_domains
 
     @staticmethod
     def compute_coverage_and_replan(
@@ -364,40 +400,78 @@ class ThemeIntelligenceEngine:
         queries_by_domain: dict[str, int],
         results_by_domain: dict[str, int],
         remaining_search_budget: int,
+        research_by_domain: dict[str, int] | None = None,
     ) -> tuple[list[DomainCoverageStat], list[TechnicalDomain]]:
-        """Compute domain coverage stats, deprioritize low-yield domains, and return replan domains."""
+        """Compute separated direct, cross-domain, and research coverage stats."""
         stats: list[DomainCoverageStat] = []
         uncovered: list[TechnicalDomain] = []
+        research_map = research_by_domain or {}
 
-        relevant_by_domain: dict[str, int] = {}
+        direct_by_domain: dict[str, int] = {}
+        cross_by_domain: dict[str, int] = {}
         for p in problems:
-            if p.screening_passed:
-                for dname in p.matched_domains:
-                    relevant_by_domain[dname] = relevant_by_domain.get(dname, 0) + 1
+            if not p.screening_passed:
+                continue
+            for dname in p.matched_domains:
+                if p.discovered_under_domain and dname == p.discovered_under_domain:
+                    direct_by_domain[dname] = direct_by_domain.get(dname, 0) + 1
+                else:
+                    cross_by_domain[dname] = cross_by_domain.get(dname, 0) + 1
 
         for dom in plan.domains:
             q_exec = queries_by_domain.get(dom.name, 0)
             res_found = results_by_domain.get(dom.name, 0)
-            rel_kept = relevant_by_domain.get(dom.name, 0)
-            cov_ratio = min(1.0, rel_kept / max(1, dom.allocated_budget))
+            direct_kept = direct_by_domain.get(dom.name, 0)
+            cross_kept = cross_by_domain.get(dom.name, 0)
+            res_ev_kept = research_map.get(dom.name, 0)
+            total_kept = direct_kept + cross_kept
 
-            if q_exec > 0 and res_found > 0 and rel_kept == 0:
+            denom = max(1, dom.allocated_budget)
+            direct_ratio = round(min(1.0, direct_kept / denom), 3) if q_exec > 0 else 0.0
+            cross_ratio = round(min(1.0, cross_kept / denom), 3)
+            research_ratio = round(min(1.0, res_ev_kept / denom), 3)
+
+            stopping_reason = ""
+            if q_exec == 0:
+                status = "unsearched"
+                stopping_reason = (
+                    "Search budget exhausted before domain could be queried."
+                    if remaining_search_budget <= 0
+                    else "Domain awaiting scheduled query execution."
+                )
+                uncovered.append(dom)
+            elif res_found > 0 and direct_kept == 0 and cross_kept == 0 and res_ev_kept == 0:
                 dom.deprioritized = True
                 status = "low_yield_deprioritized"
-            elif rel_kept == 0:
+                stopping_reason = "Queries returned results but zero theme-relevant candidates."
+            elif direct_kept == 0:
                 status = "uncovered"
+                stopping_reason = (
+                    "Direct queries yielded no primary problem/opportunity; cross-domain/research only."
+                    if (cross_kept > 0 or res_ev_kept > 0)
+                    else "No relevant candidates discovered yet."
+                )
                 uncovered.append(dom)
             else:
                 status = "covered"
+                stopping_reason = "Direct domain coverage threshold satisfied."
 
             stats.append(
                 DomainCoverageStat(
                     domain_name=dom.name,
                     queries_executed=q_exec,
                     results_found=res_found,
-                    relevant_kept=rel_kept,
-                    coverage_ratio=round(cov_ratio, 3),
+                    relevant_kept=total_kept,
+                    coverage_ratio=direct_ratio,
                     status=status,
+                    direct_queries_executed=q_exec,
+                    direct_relevant_kept=direct_kept,
+                    cross_domain_matches=cross_kept,
+                    research_evidence_count=res_ev_kept,
+                    direct_coverage_ratio=direct_ratio,
+                    cross_domain_ratio=cross_ratio,
+                    research_coverage_ratio=research_ratio,
+                    stopping_reason=stopping_reason,
                 )
             )
 

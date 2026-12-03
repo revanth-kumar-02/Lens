@@ -31,6 +31,63 @@ def render(service: ResearchService) -> None:
         default_idx = run_ids.index(st.session_state["active_run_id"])
     selected_run_id = st.selectbox("Research Run", options=run_ids, index=default_idx)
 
+    comp_ps = service.repo.list_competition_problem_statements(selected_run_id)
+    opps = service.repo.list_real_world_opportunities(selected_run_id)
+    research_ev = service.repo.list_supporting_research_evidence(selected_run_id)
+
+    if comp_ps or opps or research_ev:
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Competition Problem Statements", len(comp_ps))
+        m2.metric("Real-World Opportunities", len(opps))
+        m3.metric("Supporting Research Evidence", len(research_ev))
+
+        tab_cps, tab_opp, tab_res = st.tabs(
+            [
+                f"Competition Problem Statements ({len(comp_ps)})",
+                f"Real-World Opportunities ({len(opps)})",
+                f"Supporting Research ({len(research_ev)})",
+            ]
+        )
+        with tab_cps:
+            if not comp_ps:
+                st.info("No official competition problem statements matched this theme.")
+            for cp in comp_ps:
+                with st.container(border=True):
+                    st.markdown(f"**{cp.title}** · `{cp.competition_name}`")
+                    st.caption(
+                        f"Authenticity: {int(cp.source_authenticity.authenticity_score * 100)}% · "
+                        f"Theme Relevance: {int(cp.theme_relevance_score * 100)}% · "
+                        f"Confidence: {int(cp.confidence * 100)}% · "
+                        f"Linked Evidence: {len(cp.supporting_evidence)}"
+                    )
+                    st.write(cp.description[:320])
+                    st.caption(f"Source: {cp.original_source_url}")
+        with tab_opp:
+            if not opps:
+                st.info("No real-world problem opportunities extracted yet.")
+            for opp in opps:
+                with st.container(border=True):
+                    st.markdown(f"**{opp.title}**")
+                    st.caption(
+                        f"Stakeholders: {', '.join(opp.affected_stakeholders)} · "
+                        f"Theme Relevance: {int(opp.theme_relevance_score * 100)}% · "
+                        f"Confidence: {int(opp.confidence * 100)}%"
+                    )
+                    st.write(opp.problem_description[:320])
+                    st.caption(f"Source: {opp.original_source_url}")
+        with tab_res:
+            if not research_ev:
+                st.info("No supporting research evidence collected yet.")
+            for rev in research_ev:
+                with st.container(border=True):
+                    st.markdown(f"**{rev.title}** · `{rev.source_type.value}`")
+                    st.caption(
+                        f"Relevance: {int(rev.relevance_score * 100)}% · "
+                        f"Linked Problems/Opps: {len(rev.related_problem_ids)}"
+                    )
+                    st.write(rev.extracted_findings[:280])
+                    st.caption(f"URL: {rev.source_url}")
+
     problems = service.repo.list_problems(selected_run_id)
     if not problems:
         st.warning("No problem statements found for this run.")
