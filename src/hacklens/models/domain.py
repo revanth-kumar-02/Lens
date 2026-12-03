@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Any, Literal, Union
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -16,6 +18,43 @@ def utc_now_iso() -> str:
 
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex[:12]}"
+
+
+def canonicalize_url(url: str) -> str:
+    """Normalize a URL for deterministic record identity and DB uniqueness."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    parsed = urlparse(raw)
+    scheme = (parsed.scheme or "https").lower()
+    netloc = (parsed.netloc or "").lower()
+    if netloc.startswith("www."):
+        netloc = netloc[4:]
+    path = parsed.path or ""
+    if path != "/" and path.endswith("/"):
+        path = path.rstrip("/")
+    filtered_q = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=False)
+        if not k.lower().startswith("utm_") and k.lower() not in {"fbclid", "gclid", "ref"}
+    ]
+    query = urlencode(sorted(filtered_q))
+    return urlunparse((scheme, netloc, path, "", query, ""))
+
+
+def stable_record_id(
+    prefix: str,
+    run_id: str,
+    record_kind: str,
+    url: str,
+    fallback_key: str = "",
+) -> str:
+    """Compute deterministic ID from (run_id, record_kind, canonical_url or fallback_key)."""
+    canon = canonicalize_url(url) or fallback_key.strip().lower()
+    if not canon:
+        return new_id(prefix)
+    digest = hashlib.sha1(f"{run_id}|{record_kind}|{canon}".encode("utf-8")).hexdigest()[:12]
+    return f"{prefix}_{digest}"
 
 
 class ResearchStatus(str, Enum):
@@ -385,7 +424,11 @@ class CompetitionProblemStatement(BaseModel):
     description: str
     organizer: str = "Unknown Organizer"
     competition_name: str = "Unknown Competition"
+    theme_or_track: str = ""
+    competition_year: str | None = None
+    publication_tier: str = "unverified"  # official_organizer | recognized_platform | secondary_commentary | unverified
     original_source_url: str
+    canonical_url: str = ""
     additional_source_urls: list[str] = Field(default_factory=list)
     publication_date: str | None = None
     source_authenticity: SourceAuthenticityAssessment = Field(
@@ -394,12 +437,16 @@ class CompetitionProblemStatement(BaseModel):
     theme_relevance_score: float = Field(default=0.0, ge=0.0, le=1.0)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     supporting_evidence: list[str] = Field(default_factory=list)
+    evidence_excerpts: list[str] = Field(default_factory=list)
     verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    verified_problem_statement: bool = False
     matched_domains: list[str] = Field(default_factory=list)
     direct_domain: str | None = None
     cross_domains: list[str] = Field(default_factory=list)
     relevance_explanation: str = ""
     deduplication_key: str = ""
+    full_content_verified: bool = False
+    provisional_verification_status: str = ""
     created_at: str = Field(default_factory=utc_now_iso)
 
 
@@ -416,6 +463,7 @@ class RealWorldProblemOpportunity(BaseModel):
     evidence: list[str] = Field(default_factory=list)
     potential_solution_directions: list[str] = Field(default_factory=list)
     original_source_url: str = ""
+    canonical_url: str = ""
     additional_source_urls: list[str] = Field(default_factory=list)
     source_authenticity: SourceAuthenticityAssessment = Field(
         default_factory=SourceAuthenticityAssessment
@@ -427,6 +475,8 @@ class RealWorldProblemOpportunity(BaseModel):
     cross_domains: list[str] = Field(default_factory=list)
     relevance_explanation: str = ""
     deduplication_key: str = ""
+    full_content_verified: bool = False
+    provisional_verification_status: str = ""
     created_at: str = Field(default_factory=utc_now_iso)
 
 
@@ -438,6 +488,7 @@ class SupportingResearchEvidence(BaseModel):
     run_id: str = ""
     title: str
     source_url: str
+    canonical_url: str = ""
     source_type: SupportingSourceType = SupportingSourceType.TECHNICAL_ARTICLE
     extracted_findings: str = ""
     related_domains: list[str] = Field(default_factory=list)
@@ -447,6 +498,8 @@ class SupportingResearchEvidence(BaseModel):
     retrieval_metadata: dict[str, Any] = Field(default_factory=dict)
     relevance_explanation: str = ""
     deduplication_key: str = ""
+    full_content_verified: bool = False
+    provisional_verification_status: str = ""
     created_at: str = Field(default_factory=utc_now_iso)
 
 

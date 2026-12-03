@@ -138,7 +138,7 @@ def test_discovery_replanning_and_parallel_execution(tmp_path: Path, monkeypatch
         ctx.search._reserve_search()
         call_count += 1
         # Initial pass for Battery Storage returns empty -> uncovered domain triggers replan_discovery
-        if "Battery" in query and call_count <= 2:
+        if "Battery" in query and call_count <= 4:
             return []
         if "Battery" in query:
             return [

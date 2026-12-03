@@ -1,7 +1,8 @@
-"""Live Discovery Intelligence V2 validation on RCAI 2027 (Digital privacy-aware AI solutions)."""
+"""Live Discovery Intelligence V4 validation on RCAI 2027 (Digital privacy-aware AI solutions)."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import tempfile
@@ -23,17 +24,26 @@ SELECTED_THEME = "Digital privacy-aware AI solutions."
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--budget", type=int, default=30, help="Total search query budget for this run")
+    parser.add_argument("--discovery-cap", type=int, default=30, help="Max discovery queries")
+    parser.add_argument("--per-provider-cap", type=int, default=6, help="Max queries per source provider")
+    args = parser.parse_args()
+
     t_start = time.perf_counter()
     settings = get_settings()
     budget = ExecutionBudget(
-        search_budget=20,
-        llm_call_budget=15,
-        max_concurrent_tasks=2,
+        search_budget=args.budget,
+        discovery_max_queries=args.discovery_cap,
+        per_provider_query_cap=args.per_provider_cap,
+        discovery_max_time_sec=120.0,
+        llm_call_budget=20,
+        max_concurrent_tasks=3,
         max_replan_cycles=1,
     )
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        db_path = str(Path(tmpdir) / "validation_v2.db")
+        db_path = str(Path(tmpdir) / "validation_v4.db")
         repo = HackLensRepository(db_path=db_path)
         ctx = GraphRuntimeContext(repo=repo, settings=settings, budget=budget)
         nodes = make_nodes(ctx)
@@ -44,7 +54,7 @@ def main() -> None:
             selected_theme=SELECTED_THEME,
             competition_profile="general_india",
             selected_sources=list(HACKATHON_SOURCES.keys()),
-            requested_batch_size=30,
+            requested_batch_size=50,
         )
         repo.save_run(run)
 
@@ -57,9 +67,10 @@ def main() -> None:
             "official_guidelines": "",
             "competition_profile": "general_india",
             "selected_sources": list(HACKATHON_SOURCES.keys()),
-            "requested_batch_size": 30,
+            "requested_batch_size": 50,
             "raw_records": [],
             "executed_queries": [],
+            "executed_query_specs": [],
             "problems": [],
             "queries_by_domain": {},
             "results_by_domain": {},
@@ -91,64 +102,68 @@ def main() -> None:
             ):
                 state.update(nodes[step_name](state))
 
-        # Verify native DB persistence of all 3 categories
+        db_rows_before = len(repo.list_discovery_records(run.run_id))
+
+        # Reprocess identical raw batch to verify DB idempotency
+        for step_name in ("normalize_records", "deduplicate_records", "screen_candidates"):
+            state.update(nodes[step_name](state))
+
+        db_rows_after = len(repo.list_discovery_records(run.run_id))
         cps_list = repo.list_competition_problem_statements(run.run_id)
         opp_list = repo.list_real_world_opportunities(run.run_id)
         ev_list = repo.list_supporting_research_evidence(run.run_id)
+
+        all_ids = [c.problem_id for c in cps_list] + [o.opportunity_id for o in opp_list] + [e.evidence_id for e in ev_list]
+        duplicate_ids = len(all_ids) - len(set(all_ids))
         rejected = state.get("rejected_candidates", [])
-        plan = ThemeDiscoveryPlan.model_validate(state["theme_plan_dict"])
         orch_metrics = state.get("search_provider_metrics") or ctx.search.orchestrator.get_metrics_summary()
 
         report = {
             "elapsed_sec": round(time.perf_counter() - t_start, 2),
-            "competition": COMPETITION,
-            "selected_theme": SELECTED_THEME,
+            "budget_config": {"search_budget": args.budget, "discovery_cap": args.discovery_cap, "per_provider_cap": args.per_provider_cap},
             "stopping_reason": state.get("discovery_stopping_reason", ""),
+            "idempotency_audit": {
+                "db_rows_before_reprocessing": db_rows_before,
+                "db_rows_after_reprocessing": db_rows_after,
+                "duplicate_ids": duplicate_ids,
+            },
             "metrics": {
                 "total_queries_generated": total_queries_generated,
                 "queries_executed": len(state.get("executed_queries", [])),
                 "raw_search_results": len(state.get("raw_records", [])),
+                "duplicates_removed": state.get("duplicates_removed_count", 0),
                 "competition_problem_statements": len(cps_list),
+                "verified_competition_problem_statements": sum(1 for c in cps_list if c.verified_problem_statement),
                 "real_world_opportunities": len(opp_list),
                 "supporting_research_evidence": len(ev_list),
                 "rejected_candidates": len(rejected),
-                "linked_evidence_edges": sum(len(e.related_problem_ids) for e in ev_list),
+                "classification_review_queue": len(state.get("classification_review_queue", [])),
             },
-            "domain_search_coverage": state.get("domain_search_coverage", []),
-            "direct_domain_coverage": state.get("direct_domain_coverage", {}),
-            "cross_domain_coverage": state.get("cross_domain_coverage", {}),
+            "discovery_quality_metrics": state.get("discovery_quality_metrics", {}),
             "provider_metrics": orch_metrics,
             "sample_competition_problem_statements": [
                 {
                     "title": c.title,
+                    "competition_name": c.competition_name,
+                    "organizer": c.organizer,
+                    "publication_tier": c.publication_tier,
+                    "competition_year": c.competition_year,
+                    "verified": c.verified_problem_statement,
                     "url": c.original_source_url,
-                    "authenticity": c.source_authenticity.authenticity_score,
                     "relevance": c.theme_relevance_score,
-                    "confidence": c.confidence,
-                    "linked_evidence": len(c.supporting_evidence),
+                    "authenticity": c.source_authenticity.authenticity_score,
                 }
-                for c in cps_list[:5]
+                for c in cps_list[:10]
             ],
             "sample_real_world_opportunities": [
                 {
                     "title": o.title,
                     "url": o.original_source_url,
                     "stakeholders": o.affected_stakeholders,
+                    "full_content_verified": o.full_content_verified,
                     "relevance": o.theme_relevance_score,
-                    "confidence": o.confidence,
-                    "linked_evidence": len(o.evidence),
                 }
                 for o in opp_list[:5]
-            ],
-            "sample_supporting_research": [
-                {
-                    "title": e.title,
-                    "source_type": e.source_type.value,
-                    "url": e.source_url,
-                    "relevance": e.relevance_score,
-                    "linked_targets": len(e.related_problem_ids),
-                }
-                for e in ev_list[:5]
             ],
         }
         print(json.dumps(report, indent=2))

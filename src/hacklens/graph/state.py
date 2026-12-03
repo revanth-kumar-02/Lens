@@ -51,6 +51,7 @@ class HackLensState(TypedDict, total=False):
     real_world_opportunities: list[dict[str, Any]]
     supporting_research_evidence: list[dict[str, Any]]
     rejected_candidates: list[dict[str, Any]]
+    classification_review_queue: list[dict[str, Any]]
     domain_search_coverage: list[dict[str, Any]]
     direct_domain_coverage: dict[str, float]
     cross_domain_coverage: dict[str, float]

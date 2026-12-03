@@ -17,6 +17,10 @@ class ExecutionBudget(BaseModel):
     token_budget: int = Field(default=300_000, ge=1_000, le=5_000_000)
     search_budget: int = Field(default=80, ge=1, le=500)
     wall_clock_timeout_sec: int = Field(default=600, ge=30, le=3600)
+    discovery_max_queries: int = Field(default=0, ge=0, le=200)
+    discovery_max_time_sec: float = Field(default=120.0, ge=5.0, le=600.0)
+    per_provider_query_cap: int = Field(default=8, ge=1, le=50)
+    min_competition_relevance: float = Field(default=0.18, ge=0.0, le=1.0)
 
 
 class CompetitionProfile(BaseModel):

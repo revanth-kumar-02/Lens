@@ -35,6 +35,8 @@ from hacklens.models.domain import (
     TeamProfile,
     ThemeDiscoveryPlan,
     VerificationStatus,
+    canonicalize_url,
+    stable_record_id,
     utc_now_iso,
 )
 
@@ -239,12 +241,15 @@ CREATE TABLE IF NOT EXISTS discovery_records (
     record_id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,
     record_kind TEXT NOT NULL,
+    canonical_url TEXT NOT NULL DEFAULT '',
     payload_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     FOREIGN KEY (run_id) REFERENCES research_runs(run_id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_discovery_run_kind ON discovery_records(run_id, record_kind);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_discovery_run_kind_canonical
+    ON discovery_records(run_id, record_kind, canonical_url);
 """
 
 
@@ -271,6 +276,19 @@ class HackLensRepository:
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
             # Safe migrations for existing SQLite databases
+            disc_cols = {
+                r["name"] for r in conn.execute("PRAGMA table_info(discovery_records)").fetchall()
+            }
+            if "canonical_url" not in disc_cols:
+                conn.execute(
+                    "ALTER TABLE discovery_records ADD COLUMN canonical_url TEXT NOT NULL DEFAULT ''"
+                )
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_discovery_run_kind_canonical
+                ON discovery_records(run_id, record_kind, canonical_url)
+                """
+            )
             run_cols = {
                 r["name"] for r in conn.execute("PRAGMA table_info(research_runs)").fetchall()
             }
@@ -622,30 +640,91 @@ class HackLensRepository:
         opportunities: list[RealWorldProblemOpportunity] | None = None,
         supporting_evidence: list[SupportingResearchEvidence] | None = None,
     ) -> None:
-        """Persist Discovery Intelligence V2 typed records natively."""
-        rows: list[tuple[str, str, str, str, str]] = []
+        """Persist Discovery Intelligence V3.1 typed records idempotently via canonical UPSERT."""
+        candidates: list[tuple[str, str, str, str, object]] = []
         for cp in competition_problems or []:
             cp.run_id = run_id
-            rows.append((cp.problem_id, run_id, cp.record_kind, cp.model_dump_json(), cp.created_at))
+            canon = cp.canonical_url or canonicalize_url(cp.original_source_url) or cp.deduplication_key or cp.problem_id
+            cp.canonical_url = canon
+            if not cp.problem_id or cp.problem_id.startswith("cps_") is False:
+                cp.problem_id = stable_record_id("cps", run_id, cp.record_kind, canon, cp.deduplication_key)
+            candidates.append((cp.problem_id, cp.record_kind, canon, cp.created_at, cp))
         for opp in opportunities or []:
             opp.run_id = run_id
-            rows.append((opp.opportunity_id, run_id, opp.record_kind, opp.model_dump_json(), opp.created_at))
+            canon = opp.canonical_url or canonicalize_url(opp.original_source_url) or opp.deduplication_key or opp.opportunity_id
+            opp.canonical_url = canon
+            if not opp.opportunity_id or opp.opportunity_id.startswith("opp_") is False:
+                opp.opportunity_id = stable_record_id("opp", run_id, opp.record_kind, canon, opp.deduplication_key)
+            candidates.append((opp.opportunity_id, opp.record_kind, canon, opp.created_at, opp))
         for ev in supporting_evidence or []:
             ev.run_id = run_id
-            rows.append((ev.evidence_id, run_id, ev.record_kind, ev.model_dump_json(), ev.created_at))
-        if not rows:
+            canon = ev.canonical_url or canonicalize_url(ev.source_url) or ev.deduplication_key or ev.evidence_id
+            ev.canonical_url = canon
+            if not ev.evidence_id or ev.evidence_id.startswith("sre_") is False:
+                ev.evidence_id = stable_record_id("sre", run_id, ev.record_kind, canon, ev.deduplication_key)
+            candidates.append((ev.evidence_id, ev.record_kind, canon, ev.created_at, ev))
+
+        if not candidates:
             return
+
         with self._connect() as conn:
-            conn.executemany(
-                """
-                INSERT INTO discovery_records (record_id, run_id, record_kind, payload_json, created_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(record_id) DO UPDATE SET
-                    payload_json=excluded.payload_json,
-                    record_kind=excluded.record_kind
-                """,
-                rows,
-            )
+            existing_rows = conn.execute(
+                "SELECT record_id, record_kind, canonical_url, payload_json FROM discovery_records WHERE run_id = ?",
+                (run_id,),
+            ).fetchall()
+            existing_by_canon = {
+                (r["record_kind"], r["canonical_url"]): (r["record_id"], r["payload_json"])
+                for r in existing_rows
+                if r["canonical_url"]
+            }
+
+            rows_to_upsert: list[tuple[str, str, str, str, str, str]] = []
+            for rec_id, kind, canon, created_at, model_obj in candidates:
+                prev = existing_by_canon.get((kind, canon))
+                if prev is not None:
+                    prev_id, prev_json = prev
+                    prev_obj = _DISCOVERY_RECORD_ADAPTER.validate_json(prev_json)
+                    # Preserve existing record ID and merge provenance/links
+                    if isinstance(model_obj, CompetitionProblemStatement) and isinstance(prev_obj, CompetitionProblemStatement):
+                        model_obj.problem_id = prev_id
+                        model_obj.additional_source_urls = list(
+                            dict.fromkeys([*prev_obj.additional_source_urls, *model_obj.additional_source_urls])
+                        )
+                        model_obj.supporting_evidence = list(
+                            dict.fromkeys([*prev_obj.supporting_evidence, *model_obj.supporting_evidence])
+                        )
+                    elif isinstance(model_obj, RealWorldProblemOpportunity) and isinstance(prev_obj, RealWorldProblemOpportunity):
+                        model_obj.opportunity_id = prev_id
+                        model_obj.additional_source_urls = list(
+                            dict.fromkeys([*prev_obj.additional_source_urls, *model_obj.additional_source_urls])
+                        )
+                        model_obj.evidence = list(
+                            dict.fromkeys([*prev_obj.evidence, *model_obj.evidence])
+                        )
+                    elif isinstance(model_obj, SupportingResearchEvidence) and isinstance(prev_obj, SupportingResearchEvidence):
+                        model_obj.evidence_id = prev_id
+                        model_obj.related_problem_ids = list(
+                            dict.fromkeys([*prev_obj.related_problem_ids, *model_obj.related_problem_ids])
+                        )
+                    rec_id = prev_id
+                    new_json = model_obj.model_dump_json()
+                    if new_json == prev_json:
+                        continue  # Skip unchanged record
+                else:
+                    new_json = model_obj.model_dump_json()
+
+                rows_to_upsert.append((rec_id, run_id, kind, canon, new_json, created_at))
+
+            if rows_to_upsert:
+                conn.executemany(
+                    """
+                    INSERT INTO discovery_records (record_id, run_id, record_kind, canonical_url, payload_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, record_kind, canonical_url) DO UPDATE SET
+                        payload_json = excluded.payload_json
+                    """,
+                    rows_to_upsert,
+                )
 
     def list_discovery_records(
         self, run_id: str, record_kind: str | None = None

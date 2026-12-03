@@ -17,6 +17,8 @@ from hacklens.models.domain import (
     ThemeDiscoveryPlan,
     ThemeRelevanceAssessment,
     VerificationStatus,
+    canonicalize_url,
+    stable_record_id,
 )
 from hacklens.tools.source_registry import classify_source_provenance
 
@@ -53,6 +55,88 @@ _ACADEMIC_HOSTS = (
     "openreview.net",
     "scholar.google.com",
     "researchgate.net",
+    "academia.edu",
+    "semanticscholar.org",
+    "pmc.ncbi.nlm.nih.gov",
+    "pubmed.ncbi.nlm.nih.gov",
+)
+
+_ACADEMIC_PDF_MARKERS = (
+    "abstract",
+    "doi",
+    "et al",
+    "proceedings",
+    "journal",
+    "conference",
+    "study on",
+    "techniques of",
+    "methodology",
+    "k-anonymity",
+    "l-diversity",
+    "t-closeness",
+    "privacy beyond",
+    "citation",
+    "preprint",
+)
+
+_NON_ACADEMIC_PDF_MARKERS = (
+    "sih",
+    "smart india hackathon",
+    "guidelines",
+    "brochure",
+    "winners",
+    "template",
+    "registration",
+    "problem statement",
+    "prize pool",
+)
+
+_LIMITATION_FAILURE_MARKERS = (
+    "cannot",
+    "fails to",
+    "lack of",
+    "lacks",
+    "vulnerable to",
+    "exposure",
+    "breach",
+    "leakage",
+    "limitation",
+    "bottleneck",
+    "unable to",
+    "unmet need",
+    "compliance gap",
+    "decay",
+    "risk of",
+    "without violating",
+    "without exposing",
+)
+
+_IMPACT_CONSEQUENCE_MARKERS = (
+    "expose",
+    "violat",
+    "compromis",
+    "penalty",
+    "harm",
+    "loss",
+    "unauthorized",
+    "delay",
+    "risk",
+    "leak",
+    "breach",
+    "privacy",
+)
+
+_EXPLAINER_NEWS_MARKERS = (
+    "explained",
+    "secret weapon",
+    "how it works",
+    "what is ",
+    "simplified",
+    "advantages and disadvantages",
+    "guide",
+    "tutorial",
+    "launches ",
+    "announces ",
 )
 
 _RESEARCH_ARTICLE_HOSTS = (
@@ -301,12 +385,45 @@ def evaluate_theme_relevance(
     )
 
 
+def _is_academic_research_source(url: str, title: str, combined_low: str) -> bool:
+    """Detect academic papers via repository provenance, .edu domains, and paper metadata (not every PDF)."""
+    host = (urlparse(url).netloc or "").lower()
+    path = (urlparse(url).path or "").lower()
+    if any(h in host for h in _ACADEMIC_HOSTS):
+        return True
+    is_edu = host.endswith(".edu") or ".edu." in host or host.endswith(".ac.in") or ".ac." in host
+    is_pdf = path.endswith(".pdf") or ".pdf" in path
+    has_non_acad_pdf = any(m in combined_low or m in path for m in _NON_ACADEMIC_PDF_MARKERS)
+    if has_non_acad_pdf:
+        return False
+    acad_hits = sum(1 for m in _ACADEMIC_PDF_MARKERS if m in combined_low)
+    if is_edu and (is_pdf or acad_hits >= 1 or any(seg in path for seg in ("/paper", "/pub", "/research", "/~"))):
+        return True
+    if is_pdf and acad_hits >= 2:
+        return True
+    return False
+
+
+def _is_news_explainer_or_tutorial(url: str, title: str, combined_low: str) -> bool:
+    """Detect news explainers, product announcements, and tutorials that belong in SupportingResearchEvidence."""
+    host = (urlparse(url).netloc or "").lower()
+    path = (urlparse(url).path or "").lower()
+    title_low = title.lower()
+    if any(m in title_low for m in _EXPLAINER_NEWS_MARKERS):
+        return True
+    if any(seg in path for seg in ("/news/", "/press/", "/announcement", "/explainer")):
+        return True
+    if "news" in host and not any(m in combined_low for m in ("unmet need", "documented failure", "hospital", "patients")):
+        return True
+    return False
+
+
 def _infer_supporting_source_type(url: str, title: str, text: str) -> SupportingSourceType:
     host = (urlparse(url).netloc or "").lower()
     low = f"{url} {title} {text[:500]}".lower()
     if "github.com" in host or "gitlab.com" in host:
         return SupportingSourceType.GITHUB_REPOSITORY
-    if any(h in host for h in _ACADEMIC_HOSTS) or ".pdf" in url.lower() and "paper" in low:
+    if _is_academic_research_source(url, title, low):
         return SupportingSourceType.ACADEMIC_PAPER
     if "devfolio.co/projects/" in url.lower() or "devpost.com/software/" in url.lower():
         return SupportingSourceType.PROJECT_SHOWCASE
@@ -330,6 +447,124 @@ _COMMENTARY_HOSTS = (
     "youtube.com",
     "youtu.be",
 )
+
+
+def determine_publication_tier(url: str) -> str:
+    """Distinguish official organizer publications from recognized third-party platforms."""
+    host = (urlparse(url).netloc or "").lower().lstrip("www.")
+    if any(
+        h in host
+        for h in (
+            "sih.gov.in",
+            "mic.gov.in",
+            "innovateindia.mygov.in",
+            "mygov.in",
+            "meity.gov.in",
+            "dst.gov.in",
+            "startupindia.gov.in",
+        )
+    ) or host.endswith((".gov.in", ".ac.in", ".edu.in")):
+        return "official_organizer"
+    if any(h in host for h in ("devfolio.co", "unstop.com", "hackerearth.com", "devpost.com", "kaggle.com")):
+        return "recognized_platform"
+    if host:
+        return "secondary_commentary"
+    return "unverified"
+
+
+def extract_competition_year(url: str, title: str, text: str) -> str | None:
+    """Extract competition year (e.g. 2023-2028) from URL, title, or description."""
+    combined = f"{title} {url} {text[:400]}"
+    m = re.search(r"(?<!\d)(202[0-8])(?!\d)", combined)
+    if m:
+        return m.group(1)
+    m_sih = re.search(r"sih(2[0-8])\d{2,}(?!\d)", combined, re.IGNORECASE)
+    if m_sih:
+        return f"20{m_sih.group(1)}"
+    return None
+
+
+def _is_generic_announcement_without_ps(url: str, title: str, combined_low: str) -> bool:
+    """Reject generic competition announcements/registration pages lacking problem descriptions."""
+    ann_markers = (
+        "register now",
+        "registration open",
+        "registrations are open",
+        "dates announced",
+        "apply now",
+        "how to register",
+        "call for participants",
+    )
+    has_ann = any(m in combined_low for m in ann_markers)
+    has_ps_substance = any(
+        k in combined_low
+        for k in (
+            "problem statement",
+            "build ",
+            "develop ",
+            "design ",
+            "solution",
+            "track",
+            "bounty",
+            "challenge:",
+            "encrypted",
+            "federated",
+            "privacy",
+            "anonymization",
+        )
+    )
+    return has_ann and not has_ps_substance
+
+
+def verify_competition_problem_statement(cps: CompetitionProblemStatement) -> CompetitionProblemStatement:
+    """Populate V4 verification fields and enforce publication tier & evidence checks."""
+    tier = determine_publication_tier(cps.original_source_url)
+    year = extract_competition_year(cps.original_source_url, cps.title, cps.description)
+    cps.publication_tier = tier
+    cps.competition_year = year
+    if not cps.theme_or_track and cps.matched_domains:
+        cps.theme_or_track = cps.matched_domains[0]
+    if cps.description and not cps.evidence_excerpts:
+        cps.evidence_excerpts = [cps.description[:280]]
+
+    # Third-party platforms are NEVER labeled official_organizer
+    if tier == "official_organizer":
+        cps.verification_status = VerificationStatus.OFFICIAL_VERIFIED
+    elif tier == "recognized_platform":
+        cps.verification_status = VerificationStatus.SECONDARY_REFERENCE
+    else:
+        cps.verification_status = VerificationStatus.UNVERIFIED
+
+    has_substance = len(cps.description.strip()) >= 35 and len(cps.title.strip()) >= 8
+    cps.verified_problem_statement = bool(
+        has_substance
+        and cps.original_source_url
+        and cps.competition_name
+        and cps.theme_relevance_score >= COMPETITION_RELEVANCE_THRESHOLD
+        and tier in ("official_organizer", "recognized_platform")
+    )
+    return cps
+
+
+def is_provisional_opportunity_candidate(
+    title: str,
+    description: str,
+    source_url: str,
+    rel: ThemeRelevanceAssessment,
+) -> bool:
+    """Stage A screening: identify incomplete-snippet records worth Stage B full-content fetch."""
+    if rel.theme_relevance_score < OPPORTUNITY_RELEVANCE_THRESHOLD:
+        return False
+    combined_low = f"{title} {description}".lower()
+    if _is_competition_commentary_or_aggregator(source_url, title, combined_low):
+        return False
+    if _is_academic_research_source(source_url, title, combined_low):
+        return False
+    if _is_news_explainer_or_tutorial(source_url, title, combined_low):
+        return False
+    has_unmet = any(m in combined_low for m in _LIMITATION_FAILURE_MARKERS)
+    has_stakeholder = any(s in combined_low for s in _STAKEHOLDER_TERMS)
+    return has_unmet and not has_stakeholder
 
 
 def _is_generic_portal_boilerplate(url: str, title: str, text: str) -> bool:
@@ -392,6 +627,7 @@ def classify_discovery_record(
 
     host = (urlparse(source_url).netloc or "").lower()
     path = (urlparse(source_url).path or "").lower()
+    canon_url = canonicalize_url(source_url)
     combined_low = f"{title} {description} {extracted_text[:2000]}".lower()
 
     if _is_generic_portal_boilerplate(source_url, title, description):
@@ -402,9 +638,9 @@ def classify_discovery_record(
         reason = "Rejected: insufficient title or description content."
         return None, rel, auth, reason
 
-    # 1. Supporting research sources (academic papers, GitHub repos, project showcases, tech blogs)
+    # 1. Supporting research sources (academic papers/PDFs, GitHub repos, project showcases, tech blogs)
     is_showcase = "devfolio.co/projects/" in source_url.lower() or "devpost.com/software/" in source_url.lower()
-    is_academic_or_repo = "github.com" in host or any(h in host for h in _ACADEMIC_HOSTS)
+    is_academic_or_repo = "github.com" in host or _is_academic_research_source(source_url, title, combined_low)
     is_blog_or_article = any(h in host for h in _RESEARCH_ARTICLE_HOSTS) or any(
         seg in path for seg in ("/blog", "/guides", "/glossary", "/tutorial", "/docs", "/article")
     )
@@ -417,10 +653,13 @@ def classify_discovery_record(
             )
             return None, rel, auth, reason
         src_type = _infer_supporting_source_type(source_url, title, combined_low)
+        ev_id = stable_record_id("sre", run_id, "supporting_research_evidence", canon_url, deduplication_key)
         ev = SupportingResearchEvidence(
+            evidence_id=ev_id,
             run_id=run_id,
             title=title,
             source_url=source_url,
+            canonical_url=canon_url,
             source_type=src_type,
             extracted_findings=(extracted_text[:600] or description)[:600],
             related_domains=rel.matched_domains,
@@ -442,19 +681,25 @@ def classify_discovery_record(
         seg in path for seg in ("/ps", "/problem", "/challenge", "/hackathon", "/track")
     )
     if is_comp_host and has_comp_marker:
+        if _is_generic_announcement_without_ps(source_url, title, combined_low):
+            reason = "Rejected generic competition announcement/registration page without problem description."
+            return None, rel, auth, reason
         if rel.theme_relevance_score < COMPETITION_RELEVANCE_THRESHOLD:
             reason = (
                 f"Rejected official competition page: off-theme "
                 f"(score {rel.theme_relevance_score:.2f} < {COMPETITION_RELEVANCE_THRESHOLD:.2f}). {rel.explanation}"
             )
             return None, rel, auth, reason
+        cps_id = stable_record_id("cps", run_id, "competition_problem_statement", canon_url, deduplication_key)
         cps = CompetitionProblemStatement(
+            problem_id=cps_id,
             run_id=run_id,
             title=title,
             description=description or extracted_text[:1500],
             organizer=organizer or auth.claimed_organization,
             competition_name=competition,
             original_source_url=source_url,
+            canonical_url=canon_url,
             publication_date=publication_date,
             source_authenticity=auth,
             theme_relevance_score=rel.theme_relevance_score,
@@ -466,6 +711,7 @@ def classify_discovery_record(
             relevance_explanation=f"Accepted competition problem statement: {rel.explanation}",
             deduplication_key=deduplication_key,
         )
+        verify_competition_problem_statement(cps)
         return cps, rel, auth, cps.relevance_explanation
 
     # 3. Competition commentary / aggregators / forums -> SupportingResearchEvidence (never RealWorldProblemOpportunity)
@@ -479,10 +725,13 @@ def classify_discovery_record(
             )
             return None, rel, auth, reason
         src_type = SupportingSourceType.RESEARCH_REPORT if "pdf" in combined_low else SupportingSourceType.TECHNICAL_ARTICLE
+        ev_id = stable_record_id("sre", run_id, "supporting_research_evidence", canon_url, deduplication_key)
         ev = SupportingResearchEvidence(
+            evidence_id=ev_id,
             run_id=run_id,
             title=title,
             source_url=source_url,
+            canonical_url=canon_url,
             source_type=src_type,
             extracted_findings=(extracted_text[:600] or description)[:600],
             related_domains=rel.matched_domains,
@@ -502,19 +751,51 @@ def classify_discovery_record(
         )
         return ev, rel, auth, ev.relevance_explanation
 
-    # 4. Strict Real-World Problem Opportunities (requires distinct problem, stakeholder, unmet need, evidence)
-    has_problem_signal = rel.problem_alignment >= 0.25 or any(
-        w in combined_low for w in ("problem", "challenge", "risk", "leakage", "compliance", "breach", "gap", "limitation", "unmet")
-    )
+    # 4. News explainers / tutorials / announcements -> SupportingResearchEvidence unless concrete unmet failure
+    if _is_news_explainer_or_tutorial(source_url, title, combined_low):
+        if rel.theme_relevance_score < RESEARCH_RELEVANCE_THRESHOLD:
+            reason = f"Rejected explainer/news article: off-theme ({rel.theme_relevance_score:.2f})."
+            return None, rel, auth, reason
+        ev_id = stable_record_id("sre", run_id, "supporting_research_evidence", canon_url, deduplication_key)
+        ev = SupportingResearchEvidence(
+            evidence_id=ev_id,
+            run_id=run_id,
+            title=title,
+            source_url=source_url,
+            canonical_url=canon_url,
+            source_type=SupportingSourceType.TECHNICAL_ARTICLE,
+            extracted_findings=(extracted_text[:600] or description)[:600],
+            related_domains=rel.matched_domains,
+            relevance_score=rel.theme_relevance_score,
+            confidence=rel.confidence,
+            retrieval_metadata={
+                "discovered_under_domain": discovered_under_domain,
+                "query_strategy": discovery_query_strategy,
+                "host": host,
+                "classification_note": "news_explainer_or_tutorial",
+            },
+            relevance_explanation=(
+                f"Classified as supporting evidence (news explainer/tutorial, not standalone opportunity): {rel.explanation}"
+            ),
+            deduplication_key=deduplication_key,
+        )
+        return ev, rel, auth, ev.relevance_explanation
+
+    # 5. Strict Real-World Problem Opportunities (unmet need/failure + stakeholder + consequence + evidence)
+    has_unmet_need = any(m in combined_low for m in _LIMITATION_FAILURE_MARKERS)
+    has_impact = any(m in combined_low for m in _IMPACT_CONSEQUENCE_MARKERS)
     stakeholders = [s for s in _STAKEHOLDER_TERMS if s in combined_low][:5]
     has_evidence_substance = len((description or extracted_text).strip()) >= 40
     if (
-        has_problem_signal
+        has_unmet_need
+        and has_impact
         and stakeholders
         and has_evidence_substance
         and rel.theme_relevance_score >= OPPORTUNITY_RELEVANCE_THRESHOLD
     ):
+        opp_id = stable_record_id("opp", run_id, "real_world_opportunity", canon_url, deduplication_key)
         opp = RealWorldProblemOpportunity(
+            opportunity_id=opp_id,
             run_id=run_id,
             title=title,
             problem_description=description or extracted_text[:1500],
@@ -526,23 +807,30 @@ def classify_discovery_record(
                 for d in (rel.matched_domains[:2] or ["secure AI deployment"])
             ],
             original_source_url=source_url,
+            canonical_url=canon_url,
             source_authenticity=auth,
             theme_relevance_score=rel.theme_relevance_score,
             confidence=rel.confidence,
             matched_domains=rel.matched_domains,
             direct_domain=rel.direct_domain,
             cross_domains=rel.cross_domains,
-            relevance_explanation=f"Accepted as real-world problem opportunity (stakeholders={stakeholders}): {rel.explanation}",
+            relevance_explanation=(
+                f"Accepted as real-world problem opportunity (stakeholders={stakeholders}, "
+                f"unmet_need=True, impact=True): {rel.explanation}"
+            ),
             deduplication_key=deduplication_key,
         )
         return opp, rel, auth, opp.relevance_explanation
 
     if rel.theme_relevance_score >= RESEARCH_RELEVANCE_THRESHOLD:
         src_type = _infer_supporting_source_type(source_url, title, combined_low)
+        ev_id = stable_record_id("sre", run_id, "supporting_research_evidence", canon_url, deduplication_key)
         ev = SupportingResearchEvidence(
+            evidence_id=ev_id,
             run_id=run_id,
             title=title,
             source_url=source_url,
+            canonical_url=canon_url,
             source_type=src_type,
             extracted_findings=(extracted_text[:600] or description)[:600],
             related_domains=rel.matched_domains,
@@ -553,7 +841,7 @@ def classify_discovery_record(
                 "query_strategy": discovery_query_strategy,
                 "host": host,
             },
-            relevance_explanation=f"Accepted as supporting research ({src_type.value}): {rel.explanation}",
+            relevance_explanation=f"Accepted as supporting research ({src_type.value}; insufficient unmet-need/impact for opportunity): {rel.explanation}",
             deduplication_key=deduplication_key,
         )
         return ev, rel, auth, ev.relevance_explanation
@@ -620,8 +908,9 @@ def deduplicate_semantic_records(
 
     for item in records:
         url = str(item.get(url_field, "")).strip()
+        canon = str(item.get("canonical_url") or canonicalize_url(url)).strip()
         key = str(item.get("deduplication_key", "")).strip()
-        if url and url in seen_urls:
+        if canon and canon in seen_urls:
             removed += 1
             continue
         if key and key in seen_keys:
@@ -651,8 +940,8 @@ def deduplicate_semantic_records(
                 target["evidence"].append(url)
             continue
 
-        if url:
-            seen_urls.add(url)
+        if canon:
+            seen_urls.add(canon)
         if key:
             seen_keys.add(key)
         kept.append(item)
@@ -671,12 +960,15 @@ def compute_discovery_quality_metrics(
     executed_query_specs: list[dict[str, Any]],
     all_domains: list[str],
     all_strategies: tuple[str, ...],
+    review_queue: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Compute V3 discovery quality, diversity, confidence, and relevance metrics."""
-    records_per_source: dict[str, int] = {}
+    """Compute V4 discovery quality, verification, provenance, diversity, and relationship metrics."""
+    records_per_provider: dict[str, int] = {}
+    records_per_origin_label: dict[str, int] = {}
     records_per_strategy: dict[str, int] = {}
     searched_domains: set[str] = set()
-    used_sources: set[str] = set()
+    used_providers: set[str] = set()
+    used_origin_labels: set[str] = set()
     used_strategies: set[str] = set()
 
     for q in executed_query_specs:
@@ -687,11 +979,24 @@ def compute_discovery_quality_metrics(
         if d:
             searched_domains.add(d)
         if s:
-            used_sources.add(s)
-            records_per_source[s] = records_per_source.get(s, 0) + cnt
+            used_origin_labels.add(s)
+            records_per_origin_label[s] = records_per_origin_label.get(s, 0) + cnt
+            if s != "semantic_replan":
+                used_providers.add(s)
+                records_per_provider[s] = records_per_provider.get(s, 0) + cnt
         if st:
             used_strategies.add(st)
             records_per_strategy[st] = records_per_strategy.get(st, 0) + cnt
+
+    source_domains: set[str] = set()
+    for rec_url in (
+        [c.original_source_url for c in cps_list]
+        + [o.original_source_url for o in opp_list]
+        + [e.source_url for e in ev_list]
+    ):
+        h = (urlparse(rec_url).netloc or "").lower().lstrip("www.")
+        if h:
+            source_domains.add(h)
 
     confidences = (
         [c.confidence for c in cps_list]
@@ -703,6 +1008,25 @@ def compute_discovery_quality_metrics(
         + [o.theme_relevance_score for o in opp_list]
         + [e.relevance_score for e in ev_list]
     )
+    auth_scores = [c.source_authenticity.authenticity_score for c in cps_list] + [
+        o.source_authenticity.authenticity_score for o in opp_list
+    ]
+    evidence_to_target_links = sum(len(e.related_problem_ids) for e in ev_list)
+
+    year_dist: dict[str, int] = {}
+    tier_dist: dict[str, int] = {}
+    ver_dist: dict[str, int] = {}
+    verified_cps = 0
+    for c in cps_list:
+        yr = c.competition_year or "unknown"
+        year_dist[yr] = year_dist.get(yr, 0) + 1
+        tier_dist[c.publication_tier] = tier_dist.get(c.publication_tier, 0) + 1
+        ver_dist[c.verification_status.value] = ver_dist.get(c.verification_status.value, 0) + 1
+        if c.verified_problem_statement:
+            verified_cps += 1
+
+    unique_competitions = sorted({c.competition_name for c in cps_list if c.competition_name})
+    unique_organizers = sorted({c.organizer for c in cps_list if c.organizer})
 
     def _dist(vals: list[float]) -> dict[str, Any]:
         if not vals:
@@ -717,17 +1041,38 @@ def compute_discovery_quality_metrics(
         }
 
     return {
+        "unique_records": {
+            "competition_problem_statements": len(cps_list),
+            "real_world_opportunities": len(opp_list),
+            "supporting_research_evidence": len(ev_list),
+            "total": len(cps_list) + len(opp_list) + len(ev_list),
+        },
         "unique_competition_problem_statements": len(cps_list),
+        "verified_competition_problem_statements": verified_cps,
+        "unique_competitions": unique_competitions,
+        "unique_organizers": unique_organizers,
         "unique_real_world_opportunities": len(opp_list),
         "supporting_research_evidence": len(ev_list),
+        "evidence_to_target_links": evidence_to_target_links,
         "duplicate_rate": round(duplicates_removed / max(1, raw_count), 3),
-        "source_diversity": len(used_sources),
+        "query_efficiency": round(verified_cps / max(1, len(executed_query_specs)), 3),
+        "unique_source_providers": sorted(used_providers),
+        "source_diversity": len(used_providers),
+        "query_origin_labels": sorted(used_origin_labels),
+        "unique_source_domains": sorted(source_domains),
+        "source_domain_diversity": len(source_domains),
         "search_strategy_diversity": len(used_strategies),
         "domain_diversity": len(searched_domains),
-        "records_per_source": records_per_source,
+        "competition_year_distribution": year_dist,
+        "publication_tier_distribution": tier_dist,
+        "verification_status_distribution": ver_dist,
+        "authenticity_distribution": _dist(auth_scores),
+        "records_per_source": records_per_provider,
+        "records_per_origin_label": records_per_origin_label,
         "records_per_strategy": records_per_strategy,
         "classification_confidence_distribution": _dist(confidences),
         "relevance_distribution": _dist(relevances),
+        "classification_review_queue_count": len(review_queue or []),
         "unsearched_domains": [d for d in all_domains if d not in searched_domains],
         "unsearched_strategies": [s for s in all_strategies if s not in used_strategies],
     }

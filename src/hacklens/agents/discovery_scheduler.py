@@ -29,7 +29,7 @@ def _format_strategy_query(
 
     if strategy == "competition_problem_statements":
         if src.source_id in ("sih", "mygov") and src.domains:
-            return f'site:{src.domains[0]} ({primary_kw} OR "{secondary_kw}")'
+            return f'site:{src.domains[0]} "{sub}" ({primary_kw} OR "{secondary_kw}")'
         if src.source_id == "iit_nit":
             return f'("IIT" OR "NIT") hackathon {primary_kw} problem statement'
         if src.domains:
@@ -116,6 +116,7 @@ def select_next_adaptive_batch(
     strategy_counts: dict[str, int],
     category_counts: dict[str, int],
     source_yields: dict[str, float] | None = None,
+    per_provider_cap: int = 8,
 ) -> list[ScheduledDiscoveryQuery]:
     """Select the next balanced mini-batch by dynamically scoring domain, source, strategy, and category balance."""
     sim_dom = dict(domain_counts)
@@ -123,7 +124,11 @@ def select_next_adaptive_batch(
     sim_strat = dict(strategy_counts)
     yields = source_yields or {}
     selected: list[ScheduledDiscoveryQuery] = []
-    pending = [q for q in pool if q.execution_status == "pending"]
+    pending = [
+        q
+        for q in pool
+        if q.execution_status == "pending" and sim_src.get(q.source_id, 0) < per_provider_cap
+    ]
 
     for _ in range(max(0, batch_size)):
         if not pending:
@@ -131,6 +136,8 @@ def select_next_adaptive_batch(
         best_idx = 0
         best_score = -1e9
         for idx, q in enumerate(pending):
+            if sim_src.get(q.source_id, 0) >= per_provider_cap:
+                continue
             d_cnt = sim_dom.get(q.domain_name, 0)
             s_cnt = sim_src.get(q.source_id, 0)
             st_cnt = sim_strat.get(q.search_strategy, 0)
@@ -143,6 +150,11 @@ def select_next_adaptive_batch(
             for cat in q.expected_record_categories:
                 c_cnt = category_counts.get(cat, 0)
                 cat_bonus = max(cat_bonus, 1.8 if c_cnt == 0 else (0.8 / (1.0 + c_cnt * 0.5)))
+            if (
+                "competition_problem_statement" in q.expected_record_categories
+                and category_counts.get("competition_problem_statement", 0) < 50
+            ):
+                cat_bonus += 0.4
 
             yield_adj = yields.get(q.source_id, 0.5) * 0.6
             score = q.priority * 0.35 + dom_bonus + src_bonus + strat_bonus + cat_bonus + yield_adj
@@ -150,6 +162,8 @@ def select_next_adaptive_batch(
                 best_score = score
                 best_idx = idx
 
+        if sim_src.get(pending[best_idx].source_id, 0) >= per_provider_cap:
+            break
         chosen = pending.pop(best_idx)
         chosen.priority = round(best_score, 3)
         selected.append(chosen)

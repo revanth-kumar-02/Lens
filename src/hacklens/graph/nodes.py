@@ -13,6 +13,7 @@ from hacklens.agents.discovery_classifier import (
     classify_discovery_record,
     compute_discovery_quality_metrics,
     deduplicate_semantic_records,
+    is_provisional_opportunity_candidate,
     link_research_evidence,
 )
 from hacklens.agents.discovery_scheduler import (
@@ -232,10 +233,11 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                 )
 
         # Adaptive mini-batch execution loop (recalculates priorities after each batch)
-        discovery_cap = max(5, int(ctx.budget.search_budget * 0.45))
+        discovery_cap = ctx.budget.discovery_max_queries or max(5, int(ctx.budget.search_budget * 0.45))
         remaining_budget = max(0, ctx.budget.search_budget - ctx.search.search_calls)
         max_to_run = min(discovery_cap, remaining_budget, len(pool))
-        per_query = max(3, min(8, (target_batch // max(1, max_to_run or 1)) + 2))
+        per_query = max(4, min(10, (target_batch // max(1, max_to_run or 1)) + 3))
+        disc_t0 = time.monotonic()
 
         source_counts: dict[str, int] = {}
         strategy_counts: dict[str, int] = {}
@@ -288,8 +290,12 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
             return q_spec, res_list
 
         ran_total = 0
+        time_exceeded = False
         mini_batch_size = max(1, min(3, ctx.budget.max_concurrent_tasks))
         while ran_total < max_to_run:
+            if (time.monotonic() - disc_t0) >= ctx.budget.discovery_max_time_sec:
+                time_exceeded = True
+                break
             step_size = min(mini_batch_size, max_to_run - ran_total)
             batch = select_next_adaptive_batch(
                 pool,
@@ -299,6 +305,7 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                 strategy_counts=strategy_counts,
                 category_counts=category_counts,
                 source_yields=source_yields,
+                per_provider_cap=ctx.budget.per_provider_query_cap,
             )
             if not batch:
                 break
@@ -321,14 +328,16 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                     for cat in q_spec.expected_record_categories:
                         category_counts[cat] = category_counts.get(cat, 0) + len(recs)
                     raw_records.extend(recs)
-            if len(raw_records) >= target_batch * 2:
+            if len(raw_records) >= target_batch * 3:
                 break
 
         if not pool:
             stopping_reason = "All generated non-duplicate queries have been executed."
+        elif time_exceeded:
+            stopping_reason = f"Discovery wall-clock time limit reached ({ctx.budget.discovery_max_time_sec}s)."
         elif ran_total < len(pool):
             stopping_reason = (
-                f"Discovery budget cap reached ({ran_total}/{len(pool)} "
+                f"Discovery budget/provider cap reached ({ran_total}/{len(pool)} "
                 f"queries executed; remaining_budget={max(0, ctx.budget.search_budget - ctx.search.search_calls)})."
             )
         else:
@@ -356,6 +365,9 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
         opportunities: list[dict[str, Any]] = []
         research_evidence: list[dict[str, Any]] = []
         rejected: list[dict[str, Any]] = []
+        review_queue: list[dict[str, Any]] = []
+        stage_b_extractor = ContentExtractor(settings=ctx.settings.model_copy(update={"tavily_api_key": ""}))
+        stage_b_fetches = 0
 
         for raw in state.get("raw_records", []):
             title = sanitize_untrusted_text(raw.get("title", ""), max_chars=220)
@@ -382,6 +394,52 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                 discovery_query_strategy=strategy,
                 deduplication_key=dedup_key,
             )
+
+            # Stage B full-content verification for provisional opportunity candidates
+            if (
+                not isinstance(classified, (CompetitionProblemStatement, RealWorldProblemOpportunity))
+                and stage_b_fetches < 6
+                and is_provisional_opportunity_candidate(title, desc, url, rel)
+            ):
+                stage_b_fetches += 1
+                outcome = stage_b_extractor.extract_with_metadata(url, max_chars=2500)
+                if outcome.success and len(outcome.text.strip()) >= 80:
+                    classified_b, rel_b, auth_b, reason_b = classify_discovery_record(
+                        run_id=run_id,
+                        title=title,
+                        description=desc or title,
+                        source_url=url,
+                        organizer=organizer,
+                        competition=comp,
+                        publication_date=raw.get("publication_date"),
+                        plan=plan,
+                        discovered_under_domain=under_dom,
+                        discovery_query_strategy=strategy,
+                        extracted_text=outcome.text,
+                        deduplication_key=dedup_key,
+                    )
+                    if isinstance(classified_b, RealWorldProblemOpportunity):
+                        classified_b.full_content_verified = True
+                        classified_b.provisional_verification_status = "verified_full_content"
+                        classified, rel, auth, reason = classified_b, rel_b, auth_b, reason_b
+                    else:
+                        review_queue.append(
+                            {
+                                "title": title,
+                                "source_url": url,
+                                "status": "stage_b_not_promoted",
+                                "reason": reason_b,
+                            }
+                        )
+                else:
+                    review_queue.append(
+                        {
+                            "title": title,
+                            "source_url": url,
+                            "status": "stage_b_retrieval_failed",
+                            "reason": outcome.error or "Full content retrieval failed; retained for human review.",
+                        }
+                    )
 
             if classified is None:
                 rejected.append(
@@ -479,6 +537,7 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
             "real_world_opportunities": opportunities,
             "supporting_research_evidence": research_evidence,
             "rejected_candidates": rejected,
+            "classification_review_queue": review_queue,
             "current_stage": "normalize_records",
         }
 
@@ -575,6 +634,9 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                 opportunities=opp_objs,
                 supporting_evidence=ev_objs,
             )
+            cps_objs = ctx.repo.list_competition_problem_statements(run_id)
+            opp_objs = ctx.repo.list_real_world_opportunities(run_id)
+            ev_objs = ctx.repo.list_supporting_research_evidence(run_id)
 
         research_by_domain: dict[str, int] = {}
         for ev in ev_objs:
@@ -616,6 +678,7 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
             executed_query_specs=state.get("executed_query_specs", []),
             all_domains=[d.name for d in plan.domains] if plan is not None else [],
             all_strategies=DISCOVERY_STRATEGIES,
+            review_queue=state.get("classification_review_queue", []),
         )
 
         return {
