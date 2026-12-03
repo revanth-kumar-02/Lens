@@ -110,7 +110,7 @@ class DocumentIntelligenceEngine:
         for f in files:
             is_pdf = f.mime_type == "application/pdf" or f.filename.lower().endswith(".pdf")
             if is_pdf:
-                pages, page_count, ocr_used = self._extract_pdf_pages(f.data)
+                pages, page_count = self._extract_pdf_pages(f.data)
                 excerpt = sanitize_untrusted_text(" ".join(pages), max_chars=1200)
                 materials.append(
                     UploadedMaterial(
@@ -169,7 +169,7 @@ class DocumentIntelligenceEngine:
             result.needs_clarification = True
             result.clarification_prompt = (
                 "Could not clearly read a hackathon theme from the uploaded file. "
-                "Please type the theme name or upload a clearer image/PDF."
+                "Please clarify or type the theme name, or upload a clearer image/PDF."
             )
             result.uncertainties.append("Theme text could not be identified with sufficient confidence.")
 
@@ -447,28 +447,28 @@ class DocumentIntelligenceEngine:
                 )
         return themes
 
-    def _extract_pdf_pages(self, data: bytes) -> tuple[list[str], int, bool]:
-        """Extract text from PDF pages; run OCR on embedded images if a page is scanned."""
-        ocr_used = False
+    def _extract_pdf_pages(self, data: bytes) -> tuple[list[str], int]:
+        """Extract text from PDF pages preserving line breaks; run OCR on scanned page images."""
         try:
             reader = PdfReader(io.BytesIO(data))
             pages: list[str] = []
             for page in reader.pages:
-                txt = sanitize_untrusted_text(page.extract_text() or "", max_chars=4000)
+                raw_txt = page.extract_text() or ""
+                # Preserve newlines for track/heading parsing while stripping control/injection chars
+                lines = [sanitize_untrusted_text(ln, max_chars=500) for ln in raw_txt.splitlines()]
+                txt = "\n".join(ln for ln in lines if ln)[:4000]
                 if not txt.strip() and getattr(page, "images", None):
-                    # Scanned PDF page fallback: OCR embedded page images
                     ocr_parts: list[str] = []
                     for img_obj in page.images[:2]:
                         ocr_txt, _ = self._run_image_ocr(img_obj.data)
                         if ocr_txt:
                             ocr_parts.append(ocr_txt)
-                            ocr_used = True
-                    txt = sanitize_untrusted_text(" ".join(ocr_parts), max_chars=4000)
+                    txt = "\n".join(ocr_parts)[:4000]
                 pages.append(txt)
-            return pages, len(reader.pages), ocr_used
+            return pages, len(reader.pages)
         except Exception as exc:
             logger.warning("PDF extraction failed: %s", exc)
-            return [], 0, False
+            return [], 0
 
     def _process_pdf_chunks(
         self,
@@ -519,7 +519,7 @@ class DocumentIntelligenceEngine:
                             confidence=0.75,
                         )
                     )
-            for line in re.split(r"[\n\r]+|(?<=\.)\s+", txt):
+            for line in txt.splitlines():
                 low = line.lower()
                 tm = _NUMBERED_TRACK_RE.match(line)
                 if tm:

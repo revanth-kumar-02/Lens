@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from typing import Any
 
 from ddgs import DDGS
@@ -19,6 +20,7 @@ from hacklens.search.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+_DDG_SEMAPHORE = threading.Semaphore(2)
 
 
 def _is_rate_limit_error(exc: Exception) -> bool:
@@ -31,7 +33,7 @@ class DuckDuckGoProvider(BaseSearchProvider):
 
     provider_name = ProviderName.DUCKDUCKGO
 
-    def __init__(self, max_retries: int = 2) -> None:
+    def __init__(self, max_retries: int = 1) -> None:
         self.max_retries = max_retries
 
     def is_available(self) -> bool:
@@ -48,8 +50,9 @@ class DuckDuckGoProvider(BaseSearchProvider):
 
     @staticmethod
     def _sync_ddgs_search(query: str, max_results: int, region: str) -> list[dict[str, Any]]:
-        with DDGS() as ddgs:
-            return list(ddgs.text(query, region=region, max_results=max_results) or [])
+        with _DDG_SEMAPHORE:
+            with DDGS() as ddgs:
+                return list(ddgs.text(query, region=region, max_results=max_results) or [])
 
     async def search(
         self, request: SearchRequest
@@ -59,6 +62,7 @@ class DuckDuckGoProvider(BaseSearchProvider):
         rate_limited = False
         timed_out = False
 
+        attempt_timeout = min(request.timeout_sec, 8.0)
         for attempt in range(self.max_retries + 1):
             try:
                 raw_items = await asyncio.wait_for(
@@ -68,7 +72,7 @@ class DuckDuckGoProvider(BaseSearchProvider):
                         request.max_results,
                         request.region,
                     ),
-                    timeout=request.timeout_sec,
+                    timeout=attempt_timeout,
                 )
                 candidates: list[SearchCandidate] = []
                 for item in raw_items:

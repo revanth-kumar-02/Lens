@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from typing import TypeVar
@@ -114,13 +115,18 @@ class BudgetedGroqClient:
         fast: bool = False,
         temperature: float = 0.0,
     ) -> T:
-        """Invoke Groq chat model with Pydantic structured output validation."""
+        """Invoke Groq chat model with Pydantic structured output validation via json_mode."""
         self._reserve_call(estimated_tokens=max(600, (len(system_prompt) + len(user_prompt)) // 3))
         llm = self._get_model(fast=fast, temperature=temperature)
-        structured_llm = llm.with_structured_output(schema)
+        schema_json = json.dumps(schema.model_json_schema())
+        json_system = (
+            f"{system_prompt}\n\n"
+            f"Respond ONLY with a valid JSON object matching this JSON Schema:\n{schema_json}"
+        )
+        structured_llm = llm.with_structured_output(schema, method="json_mode")
         result = structured_llm.invoke(
             [
-                SystemMessage(content=system_prompt),
+                SystemMessage(content=json_system),
                 HumanMessage(content=user_prompt),
             ]
         )
