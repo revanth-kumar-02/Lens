@@ -6,7 +6,7 @@ from hacklens.agents.theme_intelligence import ThemeIntelligenceEngine
 from hacklens.config import ExecutionBudget, Settings
 from hacklens.graph.nodes import GraphRuntimeContext
 from hacklens.graph.workflow import build_hacklens_graph
-from hacklens.models.domain import ProblemStatement, ResearchRun
+from hacklens.models.domain import ProblemStatement, ResearchRun, TechnicalDomain, ThemeDiscoveryPlan, ThemeInterpretation
 from hacklens.persistence.checkpointer import get_sqlite_checkpointer
 from hacklens.persistence.database import HackLensRepository
 from hacklens.tools.search import SearchResult
@@ -111,32 +111,55 @@ def test_discovery_replanning_and_parallel_execution(tmp_path: Path, monkeypatch
     ctx = GraphRuntimeContext(repo=repo, settings=settings, budget=budget)
     call_count = 0
 
-    def fake_search(query: str, max_results: int = 8, include_domains=None):
+    custom_plan = ThemeDiscoveryPlan(
+        run_id=run.run_id,
+        interpretation=ThemeInterpretation(
+            theme="Clean Energy Microgrids",
+            technical_concepts=["solar", "battery", "microgrid"],
+        ),
+        domains=[
+            TechnicalDomain(
+                name="Solar Forecasting",
+                keywords=["solar", "irradiance"],
+                search_priority=1,
+                relevance_score=0.9,
+            ),
+            TechnicalDomain(
+                name="Battery Storage",
+                keywords=["battery", "lithium"],
+                search_priority=2,
+                relevance_score=0.85,
+            ),
+        ],
+    )
+
+    def fake_search(query: str, max_results: int = 8, include_domains=None, **kwargs):
         nonlocal call_count
         ctx.search._reserve_search()
         call_count += 1
-        # First 3 queries (initial pass) only cover "Clean" & "Energy", leaving "Microgrids" uncovered;
-        # Replan pass discovers a "Microgrids" problem.
-        if call_count <= 3:
+        # Initial pass for Battery Storage returns empty -> uncovered domain triggers replan_discovery
+        if "Battery" in query and call_count <= 2:
+            return []
+        if "Battery" in query:
             return [
                 SearchResult(
-                    title=f"Clean Energy Solar Forecasting {call_count}",
-                    url=f"https://sih.gov.in/ps/solar-{call_count}",
-                    snippet="Solar irradiance forecasting for rural grids.",
+                    title=f"Battery Storage Dispatch for Microgrids {call_count}",
+                    url=f"https://sih.gov.in/ps/battery-{call_count}",
+                    snippet="Lithium battery storage optimization for rural microgrids.",
                     provider="mock",
-                ),
-                SearchResult(
-                    title=f"Unrelated Crypto Meme Coin Tracker {call_count}",
-                    url=f"https://example.com/meme-{call_count}",
-                    snippet="Track speculative meme tokens on decentralized exchanges.",
-                    provider="mock",
-                ),
+                )
             ][:max_results]
         return [
             SearchResult(
-                title=f"Microgrids Battery Dispatch {call_count}",
-                url=f"https://sih.gov.in/ps/microgrid-{call_count}",
-                snippet="Clean energy microgrids battery dispatch for rural villages.",
+                title=f"Solar Irradiance Forecasting {call_count}",
+                url=f"https://sih.gov.in/ps/solar-{call_count}",
+                snippet="Solar irradiance forecasting for rural microgrids.",
+                provider="mock",
+            ),
+            SearchResult(
+                title=f"Unrelated Crypto Meme Coin Tracker {call_count}",
+                url=f"https://example.com/meme-{call_count}",
+                snippet="Track speculative meme tokens on decentralized exchanges.",
                 provider="mock",
             ),
         ][:max_results]
@@ -149,6 +172,7 @@ def test_discovery_replanning_and_parallel_execution(tmp_path: Path, monkeypatch
             "run_id": run.run_id,
             "query": run.query,
             "hackathon_theme": run.hackathon_theme,
+            "theme_plan_dict": custom_plan.model_dump(),
             "requested_batch_size": 8,
             "competition_profile": "sih",
             "selected_sources": ["sih"],

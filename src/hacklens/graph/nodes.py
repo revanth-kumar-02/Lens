@@ -154,6 +154,7 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                                 "competition": src.name,
                                 "category": dom.name,
                                 "domain_name": dom.name,
+                                "keywords": list(dom.keywords),
                                 "domains": list(src.domains),
                                 "query": q,
                             }
@@ -197,7 +198,11 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
         def _run_query(q_info: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             res_list: list[dict[str, Any]] = []
             try:
-                results = ctx.search.search(query=q_info["query"], max_results=per_query)
+                results = ctx.search.search(
+                    query=q_info["query"],
+                    max_results=per_query,
+                    domain_keywords=q_info.get("keywords", []),
+                )
                 for r in results:
                     if not r.url or not r.title:
                         continue

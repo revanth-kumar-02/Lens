@@ -1,16 +1,15 @@
-"""Search providers (Tavily primary + DuckDuckGo fallback) with budget enforcement."""
+"""SearchService facade bridging SearchOrchestrator to ToolRegistry and LangGraph nodes."""
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import logging
-import threading
 from dataclasses import dataclass
 
-from ddgs import DDGS
-from tavily import TavilyClient
-from tenacity import retry, stop_after_attempt, wait_exponential
-
 from hacklens.config import ExecutionBudget, Settings, get_settings
+from hacklens.search.schemas import OrchestratedSearchResponse, SearchRequest
+from hacklens.search.search_orchestrator import SearchOrchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -21,87 +20,80 @@ class SearchResult:
     url: str
     snippet: str
     published_date: str | None = None
-    provider: str = "tavily"
+    provider: str = "duckduckgo"
 
 
 class SearchBudgetExhaustedError(RuntimeError):
     """Raised when search budget is exhausted."""
 
 
+def _run_coro(coro):
+    """Run an async coroutine safely whether or not an event loop is already running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
 class SearchService:
-    """Thread-safe search service supporting Tavily and DuckDuckGo fallback."""
+    """Adapter exposing SearchOrchestrator (DuckDuckGo default + conditional Tavily)."""
 
     def __init__(
         self,
         settings: Settings | None = None,
         budget: ExecutionBudget | None = None,
+        orchestrator: SearchOrchestrator | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.budget = budget or ExecutionBudget()
-        self._lock = threading.Lock()
-        self.search_calls = 0
+        self.orchestrator = orchestrator or SearchOrchestrator(
+            settings=self.settings, budget=self.budget
+        )
+
+    @property
+    def search_calls(self) -> int:
+        return self.orchestrator.search_calls
 
     def _reserve_search(self) -> None:
-        with self._lock:
-            if self.search_calls >= self.budget.search_budget:
-                raise SearchBudgetExhaustedError(
-                    f"Search budget ({self.budget.search_budget}) exhausted."
-                )
-            self.search_calls += 1
+        if not self.orchestrator._reserve_budget():
+            raise SearchBudgetExhaustedError(
+                f"Search budget ({self.budget.search_budget}) exhausted."
+            )
 
-    @retry(
-        stop=stop_after_attempt(2),
-        wait=wait_exponential(multiplier=1, min=1, max=4),
-        reraise=True,
-    )
+    def search_orchestrated(self, request: SearchRequest) -> OrchestratedSearchResponse:
+        """Execute a full orchestrated search and return provenance + provider statuses."""
+        if self.orchestrator.search_calls >= self.budget.search_budget:
+            raise SearchBudgetExhaustedError(
+                f"Search budget ({self.budget.search_budget}) exhausted."
+            )
+        return _run_coro(self.orchestrator.search(request))
+
     def search(
         self,
         query: str,
         max_results: int = 8,
         include_domains: list[str] | None = None,
+        domain_keywords: list[str] | None = None,
+        require_deep_research: bool = False,
     ) -> list[SearchResult]:
-        """Execute a web search using Tavily if configured, otherwise DuckDuckGo."""
-        self._reserve_search()
-        if self.settings.has_tavily:
-            try:
-                client = TavilyClient(api_key=self.settings.tavily_api_key)
-                kwargs: dict = {
-                    "query": query,
-                    "max_results": max_results,
-                    "search_depth": "advanced",
-                }
-                if include_domains:
-                    kwargs["include_domains"] = include_domains
-                resp = client.search(**kwargs)
-                results: list[SearchResult] = []
-                for item in resp.get("results", []):
-                    results.append(
-                        SearchResult(
-                            title=str(item.get("title", "")).strip(),
-                            url=str(item.get("url", "")).strip(),
-                            snippet=str(item.get("content", "")).strip(),
-                            published_date=item.get("published_date"),
-                            provider="tavily",
-                        )
-                    )
-                return results
-            except Exception as exc:
-                logger.warning("Tavily search failed, falling back to DuckDuckGo: %s", exc)
-
-        # Fallback: DuckDuckGo Search
-        results = []
-        try:
-            with DDGS() as ddgs:
-                for item in ddgs.text(query, max_results=max_results):
-                    results.append(
-                        SearchResult(
-                            title=str(item.get("title", "")).strip(),
-                            url=str(item.get("href", "")).strip(),
-                            snippet=str(item.get("body", "")).strip(),
-                            published_date=None,
-                            provider="ddgs",
-                        )
-                    )
-        except Exception as exc:
-            logger.warning("DuckDuckGo search failed for query '%s': %s", query, exc)
-        return results
+        """Execute search via SearchOrchestrator and return normalized SearchResult list."""
+        req = SearchRequest(
+            query=query,
+            max_results=max_results,
+            include_domains=include_domains or [],
+            domain_keywords=domain_keywords or [],
+            require_deep_research=require_deep_research,
+        )
+        resp = self.search_orchestrated(req)
+        return [
+            SearchResult(
+                title=c.title,
+                url=c.url,
+                snippet=c.snippet,
+                published_date=c.publication_date,
+                provider=c.provider.value,
+            )
+            for c in resp.candidates
+        ]

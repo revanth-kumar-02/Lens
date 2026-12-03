@@ -33,7 +33,7 @@ def test_full_graph_end_to_end(tmp_path: Path, monkeypatch) -> None:
     ctx = GraphRuntimeContext(repo=repo, settings=settings, budget=budget)
 
     # Mock search to avoid external network calls in unit tests
-    def fake_search(query: str, max_results: int = 8, include_domains=None):
+    def fake_search(query: str, max_results: int = 8, include_domains=None, **kwargs):
         ctx.search._reserve_search()
         return [
             SearchResult(

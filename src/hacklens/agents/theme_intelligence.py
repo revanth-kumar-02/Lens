@@ -202,7 +202,7 @@ class ThemeIntelligenceEngine:
                 f"Applied {partner} Analytics",
                 f"{anchor}-Driven Field Deployment",
             ]
-            keywords = list(dict.fromkeys([anchor.lower(), partner.lower(), f"{anchor.lower()} {partner.lower()}", theme.lower()[:40]]))
+            keywords = list(dict.fromkeys([anchor.lower(), partner.lower(), f"{anchor.lower()} {partner.lower()}"]))
             rel_score = round(max(0.55, 0.92 - idx * 0.07), 2)
             domains.append(
                 TechnicalDomain(
@@ -248,7 +248,7 @@ class ThemeIntelligenceEngine:
         plan: ThemeDiscoveryPlan,
     ) -> tuple[float, list[str]]:
         """Score how well a discovered problem statement aligns with the theme and its domains."""
-        text = f"{problem.title} {problem.description} {problem.theme}".lower()
+        text = f"{problem.title} {problem.description}".lower()
         concept_hits = sum(
             1 for c in plan.interpretation.technical_concepts if c.lower() in text
         )
