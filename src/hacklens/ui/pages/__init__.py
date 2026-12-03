@@ -1,6 +1,7 @@
 """Streamlit pages package."""
 
 from hacklens.ui.pages import (
+    chat_assistant,
     competitive_analysis,
     dashboard,
     discovery_studio,
@@ -12,6 +13,7 @@ from hacklens.ui.pages import (
 )
 
 __all__ = [
+    "chat_assistant",
     "competitive_analysis",
     "dashboard",
     "discovery_studio",

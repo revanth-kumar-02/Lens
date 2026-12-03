@@ -186,6 +186,36 @@ class ThemeDiscoveryPlan(BaseModel):
     updated_at: str = Field(default_factory=utc_now_iso)
 
 
+# --- Conversation-First Interaction Model ---
+
+
+class ConversationMessage(BaseModel):
+    message_id: str = Field(default_factory=lambda: new_id("msg"))
+    role: str  # "user" | "assistant"
+    content: str
+    attachments: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class ConversationSession(BaseModel):
+    conversation_id: str = Field(default_factory=lambda: new_id("conv"))
+    title: str = "New Hackathon Research"
+    run_id: str | None = None
+    messages: list[ConversationMessage] = Field(default_factory=list)
+    uploaded_filenames: list[str] = Field(default_factory=list)
+    extracted_theme: str = ""
+    theme_approval_status: str = "none"  # none | pending_confirmation | needs_clarification | approved
+    research_status: str = "idle"
+    current_graph_checkpoint: str = ""
+    selected_problem_id: str | None = None
+    current_workspace_view: str = "Research Chat"
+    draft_theme_plan: dict[str, Any] = Field(default_factory=dict)
+    doc_extraction: dict[str, Any] = Field(default_factory=dict)
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+
 class ResearchRun(BaseModel):
     run_id: str = Field(default_factory=lambda: new_id("run"))
     user_id: str = "default_user"
@@ -445,5 +475,35 @@ class SolutionBlueprint(BaseModel):
     implementation_roadmap: list[RoadmapPhase] = Field(default_factory=list)
     mvp_strategy: HackathonMVPStrategy = Field(default_factory=HackathonMVPStrategy)
     risks_and_validation: RisksAndValidationSection = Field(default_factory=RisksAndValidationSection)
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+
+# --- Conversation-First Interaction Model ---
+
+
+class ConversationMessage(BaseModel):
+    message_id: str = Field(default_factory=lambda: new_id("msg"))
+    role: str  # "user" | "assistant"
+    content: str
+    attachments: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: str = Field(default_factory=utc_now_iso)
+
+
+class ConversationSession(BaseModel):
+    conversation_id: str = Field(default_factory=lambda: new_id("conv"))
+    title: str = "New Hackathon Research"
+    run_id: str | None = None
+    messages: list[ConversationMessage] = Field(default_factory=list)
+    uploaded_filenames: list[str] = Field(default_factory=list)
+    extracted_theme: str = ""
+    theme_approval_status: str = "none"  # none | pending_confirmation | needs_clarification | approved
+    research_status: str = "idle"
+    current_graph_checkpoint: str = ""
+    selected_problem_id: str | None = None
+    current_workspace_view: str = "Research Chat"
+    draft_theme_plan: dict[str, Any] = Field(default_factory=dict)
+    doc_extraction: dict[str, Any] = Field(default_factory=dict)
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)

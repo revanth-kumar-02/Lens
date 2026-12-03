@@ -20,7 +20,6 @@ from hacklens.search.schemas import (
     SearchVerificationStatus,
 )
 from hacklens.search.tavily_provider import TavilyProvider
-from hacklens.tools.source_registry import classify_source_type
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +108,8 @@ class SearchOrchestrator:
             )
 
         if request.expected_source_categories:
+            from hacklens.tools.source_registry import classify_source_type
+
             found_types = {classify_source_type(c.url).value for c in ddg_candidates}
             missing = [
                 cat for cat in request.expected_source_categories if cat not in found_types

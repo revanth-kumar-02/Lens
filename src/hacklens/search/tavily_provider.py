@@ -17,7 +17,6 @@ from hacklens.search.schemas import (
     SearchRequest,
     SearchVerificationStatus,
 )
-from hacklens.tools.source_registry import classify_source_provenance
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +86,8 @@ class TavilyProvider(BaseSearchProvider):
                     snippet = str(item.get("content") or item.get("snippet") or "").strip()
                     if not url or not title:
                         continue
+                    from hacklens.tools.source_registry import classify_source_provenance
+
                     is_official, _ = classify_source_provenance(url)
                     ver_status = (
                         SearchVerificationStatus.OFFICIAL_SOURCE_CANDIDATE

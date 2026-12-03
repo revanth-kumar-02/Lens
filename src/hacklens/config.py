@@ -109,10 +109,10 @@ class Settings(BaseSettings):
     groq_api_key: str = Field(default="", alias="GROQ_API_KEY")
     tavily_api_key: str = Field(default="", alias="TAVILY_API_KEY")
     hacklens_llm_model: str = Field(
-        default="llama-3.3-70b-versatile", alias="HACKLENS_LLM_MODEL"
+        default="openai/gpt-oss-120b", alias="HACKLENS_LLM_MODEL"
     )
     hacklens_fast_model: str = Field(
-        default="llama-3.1-8b-instant", alias="HACKLENS_FAST_MODEL"
+        default="openai/gpt-oss-20b", alias="HACKLENS_FAST_MODEL"
     )
     hacklens_vision_model: str = Field(
         default="meta-llama/llama-4-scout-17b-16e-instruct", alias="HACKLENS_VISION_MODEL"

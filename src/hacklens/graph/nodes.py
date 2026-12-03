@@ -221,8 +221,10 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                 logger.warning("Discovery query failed (%s): %s", q_info["query"], exc)
             return q_info, res_list
 
-        # Execute discovery searches in parallel within configured concurrency & budget limits
-        budget_capped_queries = queries[: max(1, ctx.budget.search_budget - ctx.search.search_calls)]
+        # Reserve at most 40% of remaining search budget for discovery so investigation agents aren't starved
+        discovery_cap = max(4, int(ctx.budget.search_budget * 0.4))
+        remaining_budget = max(0, ctx.budget.search_budget - ctx.search.search_calls)
+        budget_capped_queries = queries[: min(discovery_cap, remaining_budget)]
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = [executor.submit(_run_query, qi) for qi in budget_capped_queries]
             for fut in as_completed(futures):

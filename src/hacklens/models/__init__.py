@@ -3,6 +3,8 @@
 from hacklens.models.domain import (
     AgentExecutionStatus,
     AgentTask,
+    ConversationMessage,
+    ConversationSession,
     DocumentExtractionResult,
     DomainCoverageStat,
     DynamicAgentSpec,
@@ -39,6 +41,8 @@ from hacklens.models.scoring import (
 __all__ = [
     "AgentExecutionStatus",
     "AgentTask",
+    "ConversationMessage",
+    "ConversationSession",
     "CriterionScore",
     "DocumentExtractionResult",
     "DomainCoverageStat",

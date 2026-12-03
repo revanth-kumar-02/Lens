@@ -17,7 +17,6 @@ from hacklens.search.schemas import (
     SearchRequest,
     SearchVerificationStatus,
 )
-from hacklens.tools.source_registry import classify_source_provenance
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +79,8 @@ class DuckDuckGoProvider(BaseSearchProvider):
                     snippet = str(item.get("body") or item.get("snippet") or "").strip()
                     if not url or not title:
                         continue
+                    from hacklens.tools.source_registry import classify_source_provenance
+
                     is_official, _ = classify_source_provenance(url)
                     ver_status = (
                         SearchVerificationStatus.OFFICIAL_SOURCE_CANDIDATE
@@ -114,6 +115,13 @@ class DuckDuckGoProvider(BaseSearchProvider):
                 )
                 logger.warning("DuckDuckGo timeout (attempt %d/%d)", attempt + 1, self.max_retries + 1)
             except Exception as exc:
+                if "no results found" in str(exc).lower():
+                    return [], ProviderStatus(
+                        provider=self.provider_name,
+                        available=True,
+                        succeeded=True,
+                        result_count=0,
+                    )
                 last_exc = exc
                 if _is_rate_limit_error(exc):
                     rate_limited = True

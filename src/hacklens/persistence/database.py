@@ -11,6 +11,7 @@ from typing import Iterator
 from hacklens.models.domain import (
     AgentExecutionStatus,
     AgentTask,
+    ConversationSession,
     DocumentExtractionResult,
     DynamicAgentSpec,
     EpistemicStatus,
@@ -79,6 +80,14 @@ CREATE TABLE IF NOT EXISTS solution_blueprints (
     problem_id TEXT NOT NULL UNIQUE,
     run_id TEXT NOT NULL,
     blueprint_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    conversation_id TEXT PRIMARY KEY,
+    run_id TEXT,
+    session_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -484,6 +493,45 @@ class HackLensRepository:
         if not row:
             return None
         return SolutionBlueprint.model_validate_json(row["blueprint_json"])
+
+    # --- Conversation Sessions ---
+    def save_conversation(self, conv: ConversationSession) -> None:
+        conv.updated_at = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO conversations (
+                    conversation_id, run_id, session_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(conversation_id) DO UPDATE SET
+                    run_id = excluded.run_id,
+                    session_json = excluded.session_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    conv.conversation_id,
+                    conv.run_id,
+                    conv.model_dump_json(),
+                    conv.created_at,
+                    conv.updated_at,
+                ),
+            )
+
+    def get_conversation(self, conversation_id: str) -> ConversationSession | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM conversations WHERE conversation_id = ?", (conversation_id,)
+            ).fetchone()
+        if not row:
+            return None
+        return ConversationSession.model_validate_json(row["session_json"])
+
+    def list_conversations(self, limit: int = 20) -> list[ConversationSession]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [ConversationSession.model_validate_json(r["session_json"]) for r in rows]
 
     # --- Problem Statements ---
     def save_problems(self, problems: list[ProblemStatement]) -> None:

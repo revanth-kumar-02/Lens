@@ -20,9 +20,14 @@ logger = logging.getLogger(__name__)
 
 _STOPWORDS = {
     "the", "and", "for", "with", "using", "from", "into", "that", "this",
-    "hackathon", "challenge", "india", "smart", "innovation", "problem",
-    "statements", "system", "platform", "solution", "solutions", "build",
+    "hackathon", "hackathons", "challenge", "challenges", "india", "indian",
+    "smart", "innovation", "problem", "problems", "statement", "statements",
+    "system", "systems", "platform", "solution", "solutions", "build",
     "based", "driven", "powered", "next", "gen", "modern", "tech", "technology",
+    "can", "you", "find", "me", "help", "give", "want", "need", "about",
+    "ideas", "idea", "around", "please", "show", "looking", "participating",
+    "upcoming", "related", "tell", "what", "how", "make", "some", "good",
+    "best", "interesting", "project", "projects", "are", "our", "your",
 }
 
 
