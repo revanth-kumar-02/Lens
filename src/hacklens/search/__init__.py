@@ -6,12 +6,15 @@ from hacklens.search.base import (
     SearchRateLimitError,
     SearchTimeoutError,
 )
+from hacklens.search.circuit_breaker import CircuitState, ProviderCircuitBreaker
 from hacklens.search.duckduckgo_provider import DuckDuckGoProvider
 from hacklens.search.schemas import (
     OrchestratedSearchResponse,
+    ProviderErrorInfo,
     ProviderName,
     ProviderStatus,
     SearchCandidate,
+    SearchErrorType,
     SearchRequest,
     SearchVerificationStatus,
     canonicalize_url,
@@ -21,11 +24,15 @@ from hacklens.search.tavily_provider import TavilyProvider
 
 __all__ = [
     "BaseSearchProvider",
+    "CircuitState",
     "DuckDuckGoProvider",
     "OrchestratedSearchResponse",
+    "ProviderCircuitBreaker",
+    "ProviderErrorInfo",
     "ProviderName",
     "ProviderStatus",
     "SearchCandidate",
+    "SearchErrorType",
     "SearchOrchestrator",
     "SearchProviderError",
     "SearchRateLimitError",

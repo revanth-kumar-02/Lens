@@ -31,6 +31,28 @@ class ProviderName(str, Enum):
     TAVILY = "tavily"
 
 
+class SearchErrorType(str, Enum):
+    SEARCH_TIMEOUT = "SEARCH_TIMEOUT"
+    SEARCH_RATE_LIMITED = "SEARCH_RATE_LIMITED"
+    SEARCH_AUTH_FAILURE = "SEARCH_AUTH_FAILURE"
+    SEARCH_QUOTA_EXHAUSTED = "SEARCH_QUOTA_EXHAUSTED"
+    SEARCH_NETWORK_FAILURE = "SEARCH_NETWORK_FAILURE"
+    SEARCH_INVALID_REQUEST = "SEARCH_INVALID_REQUEST"
+    SEARCH_PROVIDER_UNAVAILABLE = "SEARCH_PROVIDER_UNAVAILABLE"
+    SEARCH_EMPTY_RESULTS = "SEARCH_EMPTY_RESULTS"
+
+
+class ProviderErrorInfo(BaseModel):
+    """Structured, safe error diagnostic (never contains secrets or stack traces)."""
+
+    provider: ProviderName
+    error_type: SearchErrorType
+    retryable: bool = False
+    attempts: int = 1
+    elapsed_time: float = 0.0
+    safe_error_message: str = ""
+
+
 class SearchVerificationStatus(str, Enum):
     UNVERIFIED_CANDIDATE = "unverified_candidate"
     OFFICIAL_SOURCE_CANDIDATE = "official_source_candidate"
@@ -89,13 +111,19 @@ class ProviderStatus(BaseModel):
     timed_out: bool = False
     rate_limited: bool = False
     result_count: int = 0
+    latency_ms: float = 0.0
+    attempts: int = 1
+    circuit_state: str = "CLOSED"
+    error_type: SearchErrorType | None = None
+    error_info: ProviderErrorInfo | None = None
     error_message: str | None = None
 
 
 class OrchestratedSearchResponse(BaseModel):
-    """Unified output from SearchOrchestrator across DuckDuckGo and conditional Tavily."""
+    """Unified output from SearchOrchestrator across providers."""
 
     query: str
+    query_id: str = ""
     candidates: list[SearchCandidate] = Field(default_factory=list)
     providers_used: list[ProviderName] = Field(default_factory=list)
     tavily_invoked: bool = False
@@ -103,3 +131,5 @@ class OrchestratedSearchResponse(BaseModel):
     provider_statuses: list[ProviderStatus] = Field(default_factory=list)
     deduplicated_removed_count: int = 0
     average_relevance: float = 0.0
+    cache_hit: bool = False
+    all_providers_failed: bool = False

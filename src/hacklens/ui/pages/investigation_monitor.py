@@ -38,6 +38,27 @@ def render(service: ResearchService) -> None:
     m4.metric("Replan Cycles", metrics.replan_cycles_used)
     m5.metric("LLM / Search", f"{metrics.llm_calls} / {metrics.search_calls}")
 
+    if metrics.search_provider_metrics:
+        with st.expander("Search Provider Health, Circuit Breakers & Observability", expanded=False):
+            sp = metrics.search_provider_metrics
+            st.caption(
+                f"Total Requests: `{sp.get('total_requests', 0)}` · "
+                f"Cache Hit Rate: `{int(sp.get('cache_hit_rate', 0) * 100)}%` · "
+                f"Fallbacks Triggered: `{sp.get('fallback_count', 0)}`"
+            )
+            p_cols = st.columns(2)
+            for idx, (pname, pinfo) in enumerate(sp.get("providers", {}).items()):
+                with p_cols[idx % 2]:
+                    with st.container(border=True):
+                        st.markdown(f"**{pname.upper()}** · Circuit: `{pinfo.get('circuit_state', 'CLOSED')}`")
+                        st.caption(
+                            f"Requests: {pinfo.get('requests', 0)} · "
+                            f"Success: {int(pinfo.get('success_rate', 0) * 100)}% · "
+                            f"Timeouts: {int(pinfo.get('timeout_rate', 0) * 100)}% · "
+                            f"Avg Latency: {pinfo.get('avg_latency_ms', 0)}ms · "
+                            f"Retries: {pinfo.get('retry_count', 0)}"
+                        )
+
     tasks = service.repo.list_agent_tasks(selected_run_id)
     replans = service.repo.list_replan_events(selected_run_id)
     evidence = service.repo.list_evidence(run_id=selected_run_id)

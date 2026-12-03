@@ -1,9 +1,11 @@
-"""Tavily secondary search provider, invoked conditionally by SearchOrchestrator."""
+"""Tavily search provider with precise error classification and jittered backoff."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import random
+import time
 from typing import Any
 
 from pydantic import ValidationError
@@ -11,9 +13,11 @@ from tavily import TavilyClient
 
 from hacklens.search.base import BaseSearchProvider
 from hacklens.search.schemas import (
+    ProviderErrorInfo,
     ProviderName,
     ProviderStatus,
     SearchCandidate,
+    SearchErrorType,
     SearchRequest,
     SearchVerificationStatus,
 )
@@ -21,13 +25,26 @@ from hacklens.search.schemas import (
 logger = logging.getLogger(__name__)
 
 
-def _is_rate_limit_error(exc: Exception) -> bool:
+def classify_tavily_error(exc: Exception) -> tuple[SearchErrorType, bool]:
+    """Classify Tavily exceptions into structured SearchErrorType and retryability."""
     msg = str(exc).lower()
-    return any(tok in msg for tok in ("ratelimit", "rate limit", "429", "too many requests", "quota"))
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or "timed out" in msg or "timeout" in msg:
+        return SearchErrorType.SEARCH_TIMEOUT, True
+    if any(k in msg for k in ("401", "unauthorized", "invalid api key", "forbidden", "403")):
+        return SearchErrorType.SEARCH_AUTH_FAILURE, False
+    if any(k in msg for k in ("quota", "credit", "plan limit", "exceeded your")):
+        return SearchErrorType.SEARCH_QUOTA_EXHAUSTED, False
+    if any(k in msg for k in ("429", "rate limit", "too many requests")):
+        return SearchErrorType.SEARCH_RATE_LIMITED, True
+    if any(k in msg for k in ("400", "422", "bad request", "invalid")):
+        return SearchErrorType.SEARCH_INVALID_REQUEST, False
+    if any(k in msg for k in ("500", "502", "503", "504", "server error")):
+        return SearchErrorType.SEARCH_PROVIDER_UNAVAILABLE, True
+    return SearchErrorType.SEARCH_NETWORK_FAILURE, True
 
 
 class TavilyProvider(BaseSearchProvider):
-    """Secondary deep-research search provider backed by Tavily API."""
+    """Tavily REST API search provider with bounded retries and error classification."""
 
     provider_name = ProviderName.TAVILY
 
@@ -44,6 +61,7 @@ class TavilyProvider(BaseSearchProvider):
             "query": request.query,
             "max_results": request.max_results,
             "search_depth": "advanced" if request.require_deep_research else "basic",
+            "timeout": request.timeout_sec,
         }
         if request.include_domains:
             kwargs["include_domains"] = request.include_domains
@@ -56,26 +74,41 @@ class TavilyProvider(BaseSearchProvider):
         self, request: SearchRequest
     ) -> tuple[list[SearchCandidate], ProviderStatus]:
         if not self.is_available():
+            err = ProviderErrorInfo(
+                provider=self.provider_name,
+                error_type=SearchErrorType.SEARCH_PROVIDER_UNAVAILABLE,
+                retryable=False,
+                attempts=0,
+                safe_error_message="TAVILY_API_KEY is not configured.",
+            )
             return [], ProviderStatus(
                 provider=self.provider_name,
                 available=False,
                 succeeded=False,
-                error_message="TAVILY_API_KEY is not configured; Tavily disabled.",
+                attempts=0,
+                error_type=err.error_type,
+                error_info=err,
+                error_message=err.safe_error_message,
             )
 
+        t0 = time.perf_counter()
         last_exc: Exception | None = None
-        rate_limited = False
-        timed_out = False
+        last_err_type = SearchErrorType.SEARCH_NETWORK_FAILURE
+        last_retryable = True
+        attempts = 0
 
         for attempt in range(self.max_retries + 1):
+            attempts = attempt + 1
             try:
                 resp = await asyncio.wait_for(
                     asyncio.to_thread(self._sync_tavily_search, request),
-                    timeout=request.timeout_sec,
+                    timeout=request.timeout_sec + 2.0,
                 )
                 raw_results = resp.get("results")
                 if not isinstance(raw_results, list):
-                    raise ValueError("Invalid Tavily response: 'results' must be a list.")
+                    raise ValueError("Invalid Tavily response: 400 malformed results list.")
+
+                from hacklens.tools.source_registry import classify_source_provenance
 
                 candidates: list[SearchCandidate] = []
                 for item in raw_results:
@@ -86,8 +119,6 @@ class TavilyProvider(BaseSearchProvider):
                     snippet = str(item.get("content") or item.get("snippet") or "").strip()
                     if not url or not title:
                         continue
-                    from hacklens.tools.source_registry import classify_source_provenance
-
                     is_official, _ = classify_source_provenance(url)
                     ver_status = (
                         SearchVerificationStatus.OFFICIAL_SOURCE_CANDIDATE
@@ -109,35 +140,49 @@ class TavilyProvider(BaseSearchProvider):
                     except ValidationError as exc:
                         logger.debug("Skipping invalid Tavily item (%s): %s", url, exc)
 
+                latency_ms = round((time.perf_counter() - t0) * 1000, 1)
                 return candidates, ProviderStatus(
                     provider=self.provider_name,
                     available=True,
                     succeeded=True,
                     result_count=len(candidates),
+                    latency_ms=latency_ms,
+                    attempts=attempts,
                 )
-            except asyncio.TimeoutError:
-                timed_out = True
-                last_exc = TimeoutError(
-                    f"Tavily search timed out after {request.timeout_sec}s"
-                )
-                logger.warning("Tavily timeout (attempt %d/%d)", attempt + 1, self.max_retries + 1)
             except Exception as exc:
                 last_exc = exc
-                if _is_rate_limit_error(exc):
-                    rate_limited = True
-                    logger.warning("Tavily rate-limited (attempt %d/%d): %s", attempt + 1, self.max_retries + 1, exc)
-                else:
-                    logger.warning("Tavily error (attempt %d/%d): %s", attempt + 1, self.max_retries + 1, exc)
+                last_err_type, last_retryable = classify_tavily_error(exc)
+                logger.warning(
+                    "provider=tavily status=error error_type=%s retryable=%s attempt=%d/%d",
+                    last_err_type.value,
+                    last_retryable,
+                    attempts,
+                    self.max_retries + 1,
+                )
+                if not last_retryable or attempt >= self.max_retries:
+                    break
+                await asyncio.sleep(0.4 * (2**attempt) + random.uniform(0.0, 0.25))
 
-            if attempt < self.max_retries:
-                await asyncio.sleep(0.5 * (2**attempt))
-
+        elapsed = round(time.perf_counter() - t0, 3)
+        safe_msg = f"{last_err_type.value}: {type(last_exc).__name__ if last_exc else 'Error'}"
+        err_info = ProviderErrorInfo(
+            provider=self.provider_name,
+            error_type=last_err_type,
+            retryable=last_retryable,
+            attempts=attempts,
+            elapsed_time=elapsed,
+            safe_error_message=safe_msg,
+        )
         return [], ProviderStatus(
             provider=self.provider_name,
             available=True,
             succeeded=False,
-            timed_out=timed_out,
-            rate_limited=rate_limited,
+            timed_out=(last_err_type == SearchErrorType.SEARCH_TIMEOUT),
+            rate_limited=(last_err_type == SearchErrorType.SEARCH_RATE_LIMITED),
             result_count=0,
-            error_message=str(last_exc) if last_exc else "Unknown Tavily failure",
+            latency_ms=round(elapsed * 1000, 1),
+            attempts=attempts,
+            error_type=last_err_type,
+            error_info=err_info,
+            error_message=safe_msg,
         )

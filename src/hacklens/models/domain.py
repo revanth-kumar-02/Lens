@@ -444,6 +444,7 @@ class RunMetrics(BaseModel):
     tasks_failed: int = 0
     replan_cycles_used: int = 0
     elapsed_seconds: float = 0.0
+    search_provider_metrics: dict[str, Any] = Field(default_factory=dict)
 
 
 # --- Section 11: Solution Blueprint Generator Models ---

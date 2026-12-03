@@ -6,9 +6,11 @@ import time
 import pytest
 
 from hacklens.config import ExecutionBudget, Settings
+from hacklens.search.circuit_breaker import CircuitState, ProviderCircuitBreaker
 from hacklens.search.duckduckgo_provider import DuckDuckGoProvider
 from hacklens.search.schemas import (
     ProviderName,
+    SearchErrorType,
     SearchRequest,
     SearchVerificationStatus,
 )
@@ -112,6 +114,7 @@ async def test_tavily_not_invoked_when_ddg_sufficient(monkeypatch) -> None:
         budget=ExecutionBudget(search_budget=20),
         ddg_provider=ddg,
         tavily_provider=tav,
+        prefer_tavily_first=False,
     )
     req = SearchRequest(
         query="privacy preserving machine learning",
@@ -165,6 +168,7 @@ async def test_tavily_invoked_when_ddg_insufficient_and_deduplicates(monkeypatch
         budget=ExecutionBudget(search_budget=20),
         ddg_provider=ddg,
         tavily_provider=tav,
+        prefer_tavily_first=False,
     )
     req = SearchRequest(
         query="privacy preserving ML",
@@ -205,6 +209,7 @@ async def test_provider_timeout_triggers_fallback(monkeypatch) -> None:
         settings=Settings(tavily_api_key="test-key-123"),
         ddg_provider=ddg,
         tavily_provider=tav,
+        prefer_tavily_first=False,
     )
     req = SearchRequest(query="timeout test", timeout_sec=1.0)
     resp = await orch.search(req)
@@ -261,5 +266,95 @@ async def test_both_providers_failing_and_invalid_response(monkeypatch) -> None:
     resp = await orch.search(req)
 
     assert resp.candidates == []
+    assert resp.all_providers_failed is True
     assert len(resp.provider_statuses) == 2
     assert all(not s.succeeded for s in resp.provider_statuses)
+
+
+@pytest.mark.asyncio
+async def test_tavily_auth_failure_not_retried_and_opens_circuit(monkeypatch) -> None:
+    tav = TavilyProvider(api_key="bad-key", max_retries=2)
+    calls = 0
+
+    def auth_fail(request: SearchRequest):
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("401 Unauthorized: invalid API key")
+
+    monkeypatch.setattr(tav, "_sync_tavily_search", auth_fail)
+    ddg = DuckDuckGoProvider(max_retries=0)
+    monkeypatch.setattr(ddg, "_sync_ddgs_search", lambda q, m, r: [])
+
+    orch = SearchOrchestrator(
+        settings=Settings(tavily_api_key="bad-key"),
+        ddg_provider=ddg,
+        tavily_provider=tav,
+        prefer_tavily_first=True,
+    )
+    resp = await orch.search(SearchRequest(query="auth test"))
+    assert calls == 1  # Non-retryable 401 must NOT retry
+    assert resp.provider_statuses[0].error_type == SearchErrorType.SEARCH_AUTH_FAILURE
+    assert orch.circuit_breakers[ProviderName.TAVILY].state == CircuitState.OPEN
+
+
+@pytest.mark.asyncio
+async def test_circuit_breaker_activation_and_recovery() -> None:
+    cb = ProviderCircuitBreaker("test", failure_threshold=2, cooldown_sec=0.1)
+    assert cb.state == CircuitState.CLOSED
+    cb.record_failure()
+    assert cb.state == CircuitState.CLOSED
+    cb.record_failure()
+    assert cb.state == CircuitState.OPEN
+    assert cb.allow_request() is False
+
+    time.sleep(0.15)
+    assert cb.state == CircuitState.HALF_OPEN
+    assert cb.allow_request() is True
+    cb.record_success()
+    assert cb.state == CircuitState.CLOSED
+
+
+@pytest.mark.asyncio
+async def test_duplicate_query_caching_and_concurrent_batch_limits(monkeypatch) -> None:
+    tav = TavilyProvider(api_key="ok-key", max_retries=0)
+    calls = 0
+
+    def fake_tav(request: SearchRequest):
+        nonlocal calls
+        calls += 1
+        return {
+            "results": [
+                {
+                    "title": f"Result for {request.query}",
+                    "url": f"https://sih.gov.in/ps/{calls}",
+                    "content": "Privacy preserving AI solutions.",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(tav, "_sync_tavily_search", fake_tav)
+    orch = SearchOrchestrator(
+        settings=Settings(tavily_api_key="ok-key"),
+        budget=ExecutionBudget(search_budget=20),
+        tavily_provider=tav,
+        prefer_tavily_first=True,
+        max_provider_concurrency=2,
+    )
+
+    req = SearchRequest(query="privacy preserving AI", min_acceptable_results=1)
+    r1 = await orch.search(req)
+    r2 = await orch.search(req)  # Should hit cache
+    assert r1.cache_hit is False
+    assert r2.cache_hit is True
+    assert calls == 1
+
+    # Concurrent batch with duplicate requests
+    reqs = [
+        SearchRequest(query="query A", min_acceptable_results=1),
+        SearchRequest(query="query A", min_acceptable_results=1),
+        SearchRequest(query="query B", min_acceptable_results=1),
+    ]
+    batch_res = await orch.search_batch(reqs, max_concurrency=2)
+    assert len(batch_res) == 3
+    metrics = orch.get_metrics_summary()
+    assert metrics["cache_hit_rate"] > 0.0

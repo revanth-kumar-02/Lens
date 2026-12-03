@@ -79,6 +79,7 @@ class GraphRuntimeContext:
             tasks_failed=tasks_failed,
             replan_cycles_used=replan_cycles,
             elapsed_seconds=round(time.monotonic() - self.start_time, 2),
+            search_provider_metrics=self.search.orchestrator.get_metrics_summary(),
         )
 
 

@@ -1,21 +1,24 @@
-"""Central Search Orchestrator: DuckDuckGo default + conditional Tavily fallback."""
+"""Central Search Orchestrator: circuit breakers, caching, in-flight dedup, and fallback."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import re
 import threading
-from typing import Sequence
+from typing import Any, Sequence
 
 from hacklens.config import ExecutionBudget, Settings, get_settings
 from hacklens.search.base import BaseSearchProvider
+from hacklens.search.circuit_breaker import CircuitState, ProviderCircuitBreaker
 from hacklens.search.duckduckgo_provider import DuckDuckGoProvider
 from hacklens.search.schemas import (
     OrchestratedSearchResponse,
     ProviderName,
     ProviderStatus,
     SearchCandidate,
+    SearchErrorType,
     SearchRequest,
     SearchVerificationStatus,
 )
@@ -38,7 +41,7 @@ def _title_similarity(a: str, b: str) -> float:
 
 
 class SearchOrchestrator:
-    """Coordinates DuckDuckGo (default) and conditional Tavily search with budget & deduplication."""
+    """Provider-independent orchestrator with circuit breakers, global limits, caching, and observability."""
 
     def __init__(
         self,
@@ -46,6 +49,10 @@ class SearchOrchestrator:
         budget: ExecutionBudget | None = None,
         ddg_provider: BaseSearchProvider | None = None,
         tavily_provider: BaseSearchProvider | None = None,
+        prefer_tavily_first: bool = True,
+        circuit_failure_threshold: int = 3,
+        circuit_cooldown_sec: float = 60.0,
+        max_provider_concurrency: int = 3,
     ) -> None:
         self.settings = settings or get_settings()
         self.budget = budget or ExecutionBudget()
@@ -53,8 +60,45 @@ class SearchOrchestrator:
         self.tavily: BaseSearchProvider = tavily_provider or TavilyProvider(
             api_key=self.settings.tavily_api_key
         )
+        self.prefer_tavily_first = prefer_tavily_first
         self._lock = threading.Lock()
         self.search_calls = 0
+
+        # Global concurrency semaphores (shared across all workers)
+        self._provider_semaphores: dict[ProviderName, threading.Semaphore] = {
+            ProviderName.TAVILY: threading.Semaphore(max(1, max_provider_concurrency)),
+            ProviderName.DUCKDUCKGO: threading.Semaphore(min(2, max(1, max_provider_concurrency))),
+        }
+
+        # Circuit breakers
+        self.circuit_breakers: dict[ProviderName, ProviderCircuitBreaker] = {
+            ProviderName.TAVILY: ProviderCircuitBreaker(
+                "tavily", failure_threshold=circuit_failure_threshold, cooldown_sec=circuit_cooldown_sec
+            ),
+            ProviderName.DUCKDUCKGO: ProviderCircuitBreaker(
+                "duckduckgo", failure_threshold=circuit_failure_threshold, cooldown_sec=circuit_cooldown_sec
+            ),
+        }
+
+        # Query result cache & in-flight deduplication
+        self._cache: dict[str, OrchestratedSearchResponse] = {}
+        self._inflight: dict[str, asyncio.Future] = {}
+
+        # Observability metrics
+        self._metrics: dict[str, Any] = {
+            "total_requests": 0,
+            "cache_hits": 0,
+            "fallbacks_triggered": 0,
+            "providers": {
+                ProviderName.TAVILY.value: {"requests": 0, "successes": 0, "timeouts": 0, "retries": 0, "latency_ms_sum": 0.0},
+                ProviderName.DUCKDUCKGO.value: {"requests": 0, "successes": 0, "timeouts": 0, "retries": 0, "latency_ms_sum": 0.0},
+            },
+        }
+
+    @staticmethod
+    def _fingerprint(request: SearchRequest) -> str:
+        norm = f"{request.query.strip().lower()}|{','.join(sorted(request.include_domains))}|{request.max_results}"
+        return hashlib.sha1(norm.encode("utf-8")).hexdigest()[:12]
 
     def _reserve_budget(self) -> bool:
         with self._lock:
@@ -62,6 +106,40 @@ class SearchOrchestrator:
                 return False
             self.search_calls += 1
             return True
+
+    def _record_provider_metric(self, status: ProviderStatus) -> None:
+        with self._lock:
+            pm = self._metrics["providers"][status.provider.value]
+            pm["requests"] += 1
+            if status.succeeded:
+                pm["successes"] += 1
+            if status.timed_out:
+                pm["timeouts"] += 1
+            pm["retries"] += max(0, status.attempts - 1)
+            pm["latency_ms_sum"] += status.latency_ms
+
+    def get_metrics_summary(self) -> dict[str, Any]:
+        with self._lock:
+            total = max(1, self._metrics["total_requests"])
+            summary: dict[str, Any] = {
+                "total_requests": self._metrics["total_requests"],
+                "cache_hit_rate": round(self._metrics["cache_hits"] / total, 3),
+                "fallback_count": self._metrics["fallbacks_triggered"],
+                "providers": {},
+            }
+            for pname, pm in self._metrics["providers"].items():
+                reqs = pm["requests"]
+                cb = self.circuit_breakers[ProviderName(pname)]
+                summary["providers"][pname] = {
+                    "requests": reqs,
+                    "success_rate": round(pm["successes"] / reqs, 3) if reqs else 0.0,
+                    "timeout_rate": round(pm["timeouts"] / reqs, 3) if reqs else 0.0,
+                    "avg_latency_ms": round(pm["latency_ms_sum"] / reqs, 1) if reqs else 0.0,
+                    "retry_count": pm["retries"],
+                    "circuit_state": cb.state.value,
+                    "available": cb.allow_request(),
+                }
+            return summary
 
     @staticmethod
     def _score_candidate_relevance(
@@ -79,49 +157,6 @@ class SearchOrchestrator:
             base = min(1.0, base + 0.1)
         return round(min(1.0, base), 3)
 
-    def _evaluate_tavily_need(
-        self,
-        request: SearchRequest,
-        ddg_candidates: list[SearchCandidate],
-        ddg_status: ProviderStatus,
-    ) -> list[str]:
-        reasons: list[str] = []
-        if not ddg_status.succeeded:
-            reasons.append("DuckDuckGo failed or timed out")
-
-        relevant = [
-            c for c in ddg_candidates if c.relevance_score >= request.min_relevance_threshold
-        ]
-        if len(relevant) < request.min_acceptable_results:
-            reasons.append(
-                f"Too few relevant DuckDuckGo results ({len(relevant)} < {request.min_acceptable_results})"
-            )
-
-        avg_rel = (
-            sum(c.relevance_score for c in ddg_candidates) / len(ddg_candidates)
-            if ddg_candidates
-            else 0.0
-        )
-        if ddg_candidates and avg_rel < request.min_relevance_threshold:
-            reasons.append(
-                f"Low average relevance ({avg_rel:.2f} < {request.min_relevance_threshold:.2f})"
-            )
-
-        if request.expected_source_categories:
-            from hacklens.tools.source_registry import classify_source_type
-
-            found_types = {classify_source_type(c.url).value for c in ddg_candidates}
-            missing = [
-                cat for cat in request.expected_source_categories if cat not in found_types
-            ]
-            if missing:
-                reasons.append(f"Missing expected source categories: {', '.join(missing)}")
-
-        if request.require_deep_research:
-            reasons.append("Explicit deep research requested")
-
-        return reasons
-
     @staticmethod
     def _deduplicate(
         candidates: Sequence[SearchCandidate],
@@ -129,14 +164,12 @@ class SearchOrchestrator:
     ) -> tuple[list[SearchCandidate], int]:
         by_url: dict[str, SearchCandidate] = {}
         removed = 0
-
         for cand in candidates:
             existing = by_url.get(cand.canonical_url)
             if existing is None:
                 by_url[cand.canonical_url] = cand
             else:
                 removed += 1
-                # Prefer official source candidate or higher relevance
                 if (
                     cand.verification_status == SearchVerificationStatus.OFFICIAL_SOURCE_CANDIDATE
                     and existing.verification_status != SearchVerificationStatus.OFFICIAL_SOURCE_CANDIDATE
@@ -155,75 +188,199 @@ class SearchOrchestrator:
                     break
             if not is_dup:
                 unique_list.append(cand)
-
         unique_list.sort(key=lambda c: c.relevance_score, reverse=True)
         return unique_list, removed
 
+    async def _call_provider(
+        self,
+        provider: BaseSearchProvider,
+        request: SearchRequest,
+        query_id: str,
+    ) -> tuple[list[SearchCandidate], ProviderStatus]:
+        pname = provider.provider_name
+        cb = self.circuit_breakers[pname]
+        if not provider.is_available():
+            return [], ProviderStatus(
+                provider=pname,
+                available=False,
+                succeeded=False,
+                circuit_state=cb.state.value,
+                error_type=SearchErrorType.SEARCH_PROVIDER_UNAVAILABLE,
+                error_message=f"{pname.value} not configured.",
+            )
+        if not cb.allow_request():
+            logger.info("provider=%s query_id=%s status=circuit_open", pname.value, query_id)
+            return [], ProviderStatus(
+                provider=pname,
+                available=False,
+                succeeded=False,
+                circuit_state=CircuitState.OPEN.value,
+                error_type=SearchErrorType.SEARCH_PROVIDER_UNAVAILABLE,
+                error_message=f"{pname.value} circuit breaker is OPEN.",
+            )
+
+        sem = self._provider_semaphores[pname]
+        await asyncio.to_thread(sem.acquire)
+        try:
+            cands, status = await provider.search(request)
+        finally:
+            sem.release()
+
+        if status.succeeded:
+            cb.record_success()
+            for c in cands:
+                c.relevance_score = self._score_candidate_relevance(c, request)
+            logger.info(
+                "provider=%s query_id=%s status=success latency_ms=%.1f results_count=%d attempt=%d",
+                pname.value,
+                query_id,
+                status.latency_ms,
+                len(cands),
+                status.attempts,
+            )
+        else:
+            permanent = status.error_type in (
+                SearchErrorType.SEARCH_AUTH_FAILURE,
+                SearchErrorType.SEARCH_QUOTA_EXHAUSTED,
+                SearchErrorType.SEARCH_INVALID_REQUEST,
+            )
+            cb.record_failure(permanent=permanent)
+            logger.warning(
+                "provider=%s query_id=%s status=failed error_type=%s attempt=%d latency_ms=%.1f",
+                pname.value,
+                query_id,
+                status.error_type.value if status.error_type else "UNKNOWN",
+                status.attempts,
+                status.latency_ms,
+            )
+        status.circuit_state = cb.state.value
+        self._record_provider_metric(status)
+        return cands, status
+
     async def search(self, request: SearchRequest) -> OrchestratedSearchResponse:
-        """Execute DuckDuckGo first, conditionally invoke Tavily, merge, and deduplicate."""
+        """Execute search with caching, in-flight dedup, circuit breakers, and fallback."""
+        query_id = self._fingerprint(request)
+        with self._lock:
+            self._metrics["total_requests"] += 1
+            if query_id in self._cache:
+                self._metrics["cache_hits"] += 1
+                cached = self._cache[query_id].model_copy(deep=True)
+                cached.cache_hit = True
+                return cached
+
+        # Duplicate in-flight prevention
+        if query_id in self._inflight:
+            return await self._inflight[query_id]
+
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        self._inflight[query_id] = fut
+        try:
+            resp = await self._execute_search(request, query_id)
+            if not resp.all_providers_failed:
+                with self._lock:
+                    self._cache[query_id] = resp.model_copy(deep=True)
+            fut.set_result(resp)
+            return resp
+        except Exception as exc:
+            fut.set_exception(exc)
+            raise
+        finally:
+            self._inflight.pop(query_id, None)
+
+    async def _execute_search(
+        self, request: SearchRequest, query_id: str
+    ) -> OrchestratedSearchResponse:
         if not self._reserve_budget():
             return OrchestratedSearchResponse(
                 query=request.query,
+                query_id=query_id,
+                all_providers_failed=True,
                 provider_statuses=[
                     ProviderStatus(
-                        provider=ProviderName.DUCKDUCKGO,
-                        available=True,
+                        provider=ProviderName.TAVILY,
+                        available=False,
                         succeeded=False,
+                        error_type=SearchErrorType.SEARCH_QUOTA_EXHAUSTED,
                         error_message=f"Search budget ({self.budget.search_budget}) exhausted.",
                     )
                 ],
             )
 
-        # 1. Default provider: DuckDuckGo
-        ddg_candidates, ddg_status = await self.ddg.search(request)
-        for c in ddg_candidates:
-            c.relevance_score = self._score_candidate_relevance(c, request)
-
-        statuses = [ddg_status]
-        providers_used = [ProviderName.DUCKDUCKGO]
-        all_candidates = list(ddg_candidates)
-
-        # 2. Evaluate whether Tavily is needed
-        tavily_reasons = self._evaluate_tavily_need(request, ddg_candidates, ddg_status)
+        statuses: list[ProviderStatus] = []
+        providers_used: list[ProviderName] = []
+        all_candidates: list[SearchCandidate] = []
         tavily_invoked = False
+        tavily_reasons: list[str] = []
 
-        if tavily_reasons:
-            if not self.tavily.is_available():
+        use_tavily_first = self.prefer_tavily_first and self.tavily.is_available() and self.circuit_breakers[ProviderName.TAVILY].allow_request()
+        primary = self.tavily if use_tavily_first else self.ddg
+        secondary = self.ddg if use_tavily_first else self.tavily
+
+        # 1. Primary provider
+        p_cands, p_status = await self._call_provider(primary, request, query_id)
+        statuses.append(p_status)
+        if p_status.available:
+            providers_used.append(primary.provider_name)
+            if primary.provider_name == ProviderName.TAVILY:
+                tavily_invoked = True
+        all_candidates.extend(p_cands)
+
+        # 2. Decide whether secondary fallback is needed
+        relevant_count = sum(
+            1 for c in p_cands if c.relevance_score >= request.min_relevance_threshold
+        )
+        need_fallback = (
+            not p_status.succeeded
+            or relevant_count < request.min_acceptable_results
+            or request.require_deep_research
+        )
+        if need_fallback:
+            reason = (
+                f"{primary.provider_name.value} failed"
+                if not p_status.succeeded
+                else f"Insufficient relevant results ({relevant_count} < {request.min_acceptable_results})"
+            )
+            tavily_reasons.append(reason)
+            if secondary.is_available() and self.circuit_breakers[secondary.provider_name].allow_request():
+                if self._reserve_budget():
+                    with self._lock:
+                        self._metrics["fallbacks_triggered"] += 1
+                    s_cands, s_status = await self._call_provider(secondary, request, query_id)
+                    statuses.append(s_status)
+                    if s_status.available:
+                        providers_used.append(secondary.provider_name)
+                        if secondary.provider_name == ProviderName.TAVILY:
+                            tavily_invoked = True
+                    all_candidates.extend(s_cands)
+            else:
                 statuses.append(
                     ProviderStatus(
-                        provider=ProviderName.TAVILY,
+                        provider=secondary.provider_name,
                         available=False,
                         succeeded=False,
-                        error_message="Tavily needed but TAVILY_API_KEY is not configured.",
+                        circuit_state=self.circuit_breakers[secondary.provider_name].state.value,
+                        error_type=SearchErrorType.SEARCH_PROVIDER_UNAVAILABLE,
+                        error_message=f"{secondary.provider_name.value} unavailable or circuit OPEN.",
                     )
                 )
-            elif self._reserve_budget():
-                tavily_invoked = True
-                providers_used.append(ProviderName.TAVILY)
-                tav_candidates, tav_status = await self.tavily.search(request)
-                for c in tav_candidates:
-                    c.relevance_score = self._score_candidate_relevance(c, request)
-                statuses.append(tav_status)
-                if tav_status.succeeded:
-                    all_candidates.extend(tav_candidates)
 
-        deduped, removed_count = self._deduplicate(all_candidates)
+        any_succeeded = any(s.succeeded for s in statuses)
+        deduped, removed = self._deduplicate(all_candidates)
         deduped = deduped[: request.max_results]
-        avg_rel = (
-            round(sum(c.relevance_score for c in deduped) / len(deduped), 3)
-            if deduped
-            else 0.0
-        )
+        avg_rel = round(sum(c.relevance_score for c in deduped) / len(deduped), 3) if deduped else 0.0
 
         return OrchestratedSearchResponse(
             query=request.query,
+            query_id=query_id,
             candidates=deduped,
             providers_used=providers_used,
             tavily_invoked=tavily_invoked,
             tavily_trigger_reasons=tavily_reasons,
             provider_statuses=statuses,
-            deduplicated_removed_count=removed_count,
+            deduplicated_removed_count=removed,
             average_relevance=avg_rel,
+            all_providers_failed=not any_succeeded,
         )
 
     async def search_batch(
