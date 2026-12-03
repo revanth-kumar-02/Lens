@@ -358,3 +358,154 @@ async def test_duplicate_query_caching_and_concurrent_batch_limits(monkeypatch) 
     assert len(batch_res) == 3
     metrics = orch.get_metrics_summary()
     assert metrics["cache_hit_rate"] > 0.0
+
+
+def test_ddg_html_parser_unwraps_redirects_and_skips_malformed() -> None:
+    from hacklens.search.duckduckgo_provider import _unwrap_ddg_redirect, parse_ddg_html
+
+    assert (
+        _unwrap_ddg_redirect("//duckduckgo.com/l/?uddg=https%3A%2F%2Fsih.gov.in%2Fps&rut=abc")
+        == "https://sih.gov.in/ps"
+    )
+    html = """
+    <html><body>
+      <div class="result">
+        <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fsih.gov.in%2Fsih2025PS">SIH Problem Statements</a>
+        <a class="result__snippet">Official Indian hackathon tracks and themes.</a>
+      </div>
+      <div class="result">
+        <a class="result__a" href="">Missing URL should be skipped</a>
+      </div>
+      <div class="result">
+        <a class="result__a" href="https://nitc.ac.in/hackathon">NITC Hackathon</a>
+        <div class="result__snippet">24-hour AI hackathon.</div>
+      </div>
+    </body></html>
+    """
+    items = parse_ddg_html(html, max_results=5)
+    assert len(items) == 2
+    assert items[0]["href"] == "https://sih.gov.in/sih2025PS"
+    assert items[0]["title"] == "SIH Problem Statements"
+    assert "Official Indian hackathon" in items[0]["body"]
+    assert items[1]["href"] == "https://nitc.ac.in/hackathon"
+
+    assert parse_ddg_html("<html><body><div>no results</div></body></html>") == []
+
+
+def test_ddg_html_parser_detects_challenge_page() -> None:
+    import pytest as _pytest
+    from hacklens.search.duckduckgo_provider import DDGChallengeError, parse_ddg_html
+
+    challenge_html = '<html><body><div class="anomaly-modal__title">Bots use DuckDuckGo too.</div></body></html>'
+    with _pytest.raises(DDGChallengeError):
+        parse_ddg_html(challenge_html)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status_code", "expected_error", "expected_calls"),
+    [
+        (202, SearchErrorType.SEARCH_RATE_LIMITED, 1),
+        (403, SearchErrorType.SEARCH_AUTH_FAILURE, 1),
+        (429, SearchErrorType.SEARCH_RATE_LIMITED, 2),
+        (503, SearchErrorType.SEARCH_PROVIDER_UNAVAILABLE, 2),
+    ],
+)
+async def test_ddg_http_status_classification_and_retry_policy(
+    monkeypatch, status_code: int, expected_error: SearchErrorType, expected_calls: int
+) -> None:
+    import httpx
+
+    ddg = DuckDuckGoProvider(max_retries=1, timeout_sec=5.0)
+    monkeypatch.setattr("hacklens.search.duckduckgo_provider._MIN_DDG_REQUEST_INTERVAL_SEC", 0.0)
+    calls = 0
+
+    class FakeResponse:
+        def __init__(self, code: int, text: str = ""):
+            self.status_code = code
+            self.text = text
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs.get("http2") is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, data=None):
+            nonlocal calls
+            calls += 1
+            return FakeResponse(status_code, "")
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+
+    cands, status = await ddg.search(SearchRequest(query="status test"))
+    assert cands == []
+    assert status.succeeded is False
+    assert status.error_type == expected_error
+    assert calls == expected_calls
+
+
+@pytest.mark.asyncio
+async def test_ddg_http11_transport_parses_results_and_empty_results(monkeypatch) -> None:
+    import httpx
+
+    ddg = DuckDuckGoProvider(max_retries=0, timeout_sec=5.0)
+    monkeypatch.setattr("hacklens.search.duckduckgo_provider._MIN_DDG_REQUEST_INTERVAL_SEC", 0.0)
+    html_payload = (
+        '<div class="result">'
+        '<a class="result__a" href="https://www.sih.gov.in/">Smart India Hackathon</a>'
+        '<a class="result__snippet">National innovation challenge.</a>'
+        "</div>"
+    )
+    bodies = [html_payload, "<html><body>No results</body></html>"]
+
+    class FakeResponse:
+        def __init__(self, text: str):
+            self.status_code = 200
+            self.text = text
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            assert kwargs.get("http2") is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, data=None):
+            return FakeResponse(bodies.pop(0))
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+
+    cands, status = await ddg.search(SearchRequest(query="Smart India Hackathon"))
+    assert status.succeeded is True
+    assert len(cands) == 1
+    assert cands[0].url == "https://www.sih.gov.in/"
+
+    empty_cands, empty_status = await ddg.search(SearchRequest(query="empty query"))
+    assert empty_cands == []
+    assert empty_status.succeeded is True
+    assert empty_status.result_count == 0
+
+
+@pytest.mark.asyncio
+async def test_ddg_provider_enforces_hard_deadline(monkeypatch) -> None:
+    ddg = DuckDuckGoProvider(max_retries=0, timeout_sec=1.0)
+
+    def slow_search(query: str, max_results: int, region: str):
+        time.sleep(1.5)
+        return []
+
+    monkeypatch.setattr(ddg, "_sync_ddgs_search", slow_search)
+    cands, status = await ddg.search(SearchRequest(query="deadline test", timeout_sec=1.0))
+    assert cands == []
+    assert status.succeeded is False
+    assert status.timed_out is True
+    assert status.error_type == SearchErrorType.SEARCH_TIMEOUT
+

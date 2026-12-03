@@ -49,7 +49,7 @@ class SearchOrchestrator:
         budget: ExecutionBudget | None = None,
         ddg_provider: BaseSearchProvider | None = None,
         tavily_provider: BaseSearchProvider | None = None,
-        prefer_tavily_first: bool = True,
+        prefer_tavily_first: bool = False,
         circuit_failure_threshold: int = 3,
         circuit_cooldown_sec: float = 60.0,
         max_provider_concurrency: int = 3,

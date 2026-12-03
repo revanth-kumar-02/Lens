@@ -1,15 +1,18 @@
-"""DuckDuckGo web discovery provider using `ddgs` with global concurrency & error classification."""
+"""DuckDuckGo web discovery provider using HTTPX HTTP/1.1 HTML adapter with smart IPv6/IPv4 transport."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import random
+import socket
 import threading
 import time
 from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
 
-from ddgs import DDGS
+import httpx
+from bs4 import BeautifulSoup
 from pydantic import ValidationError
 
 from hacklens.search.base import BaseSearchProvider
@@ -24,15 +27,110 @@ from hacklens.search.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-_GLOBAL_DDG_SEMAPHORE = threading.Semaphore(2)
+_GLOBAL_DDG_SEMAPHORE = threading.Semaphore(1)
+_LAST_DDG_REQUEST_AT: float = 0.0
+_MIN_DDG_REQUEST_INTERVAL_SEC: float = 0.8
+
+DDG_HTML_ENDPOINT = "https://html.duckduckgo.com/html/"
+_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+class DDGHttpStatusError(RuntimeError):
+    """Raised when DuckDuckGo returns a non-200 HTTP status or challenge."""
+
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class DDGChallengeError(DDGHttpStatusError):
+    """Raised when DuckDuckGo returns HTTP 202 or an anti-bot challenge page."""
+
+
+def _unwrap_ddg_redirect(raw_href: str) -> str:
+    """Safely extract the target URL from DuckDuckGo's /l/?uddg=... redirect link."""
+    href = raw_href.strip()
+    if not href:
+        return ""
+    if href.startswith("//"):
+        href = f"https:{href}"
+    parsed = urlparse(href)
+    if "duckduckgo.com" in parsed.netloc and parsed.path.startswith("/l/"):
+        qs = parse_qs(parsed.query)
+        uddg = qs.get("uddg")
+        if uddg and uddg[0]:
+            target = unquote(uddg[0]).strip()
+            if target.startswith(("http://", "https://")):
+                return target
+    if href.startswith(("http://", "https://")):
+        return href
+    return ""
+
+
+def parse_ddg_html(html_text: str, max_results: int = 8) -> list[dict[str, Any]]:
+    """Parse DuckDuckGo HTML search results; raise DDGChallengeError on challenge pages."""
+    low = html_text.lower()
+    if any(m in low for m in ("anomaly-modal", "bots use duckduckgo", "please complete the following challenge")):
+        raise DDGChallengeError(202, "DuckDuckGo returned an anti-bot challenge page.")
+
+    soup = BeautifulSoup(html_text, "html.parser")
+    results: list[dict[str, Any]] = []
+    for block in soup.select("div.result"):
+        link_el = block.select_one("a.result__a")
+        if not link_el:
+            continue
+        title = link_el.get_text(" ", strip=True)
+        url = _unwrap_ddg_redirect(str(link_el.get("href") or ""))
+        snip_el = block.select_one(".result__snippet")
+        snippet = snip_el.get_text(" ", strip=True) if snip_el else ""
+        if title and url:
+            results.append({"title": title, "href": url, "body": snippet})
+            if len(results) >= max_results:
+                break
+    return results
+
+
+def _prefer_ipv6_transport() -> bool:
+    """Detect whether html.duckduckgo.com is reachable via IPv6 (e.g. NAT64 networks)."""
+    try:
+        infos = socket.getaddrinfo("html.duckduckgo.com", 443, socket.AF_INET6, socket.SOCK_STREAM)
+        if not infos:
+            return False
+        addr = infos[0][4]
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+            s.settimeout(1.5)
+            s.connect(addr)
+        return True
+    except Exception:
+        return False
 
 
 def classify_ddg_error(exc: Exception) -> tuple[SearchErrorType, bool]:
-    """Classify DuckDuckGo / ddgs exceptions into SearchErrorType and retryability."""
+    """Classify DuckDuckGo exceptions into SearchErrorType and retryability."""
+    if isinstance(exc, DDGChallengeError):
+        return SearchErrorType.SEARCH_RATE_LIMITED, False
+    if isinstance(exc, DDGHttpStatusError):
+        if exc.status_code == 403:
+            return SearchErrorType.SEARCH_AUTH_FAILURE, False
+        if exc.status_code == 429:
+            return SearchErrorType.SEARCH_RATE_LIMITED, True
+        if exc.status_code in (400, 422):
+            return SearchErrorType.SEARCH_INVALID_REQUEST, False
+        if exc.status_code >= 500:
+            return SearchErrorType.SEARCH_PROVIDER_UNAVAILABLE, True
+        return SearchErrorType.SEARCH_PROVIDER_UNAVAILABLE, False
+
     msg = str(exc).lower()
     if "no results found" in msg:
         return SearchErrorType.SEARCH_EMPTY_RESULTS, False
-    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or "timed out" in msg or "timeout" in msg:
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException)) or "timed out" in msg or "timeout" in msg:
         return SearchErrorType.SEARCH_TIMEOUT, True
     if any(tok in msg for tok in ("ratelimit", "rate limit", "429", "too many requests")):
         return SearchErrorType.SEARCH_RATE_LIMITED, True
@@ -40,13 +138,14 @@ def classify_ddg_error(exc: Exception) -> tuple[SearchErrorType, bool]:
 
 
 class DuckDuckGoProvider(BaseSearchProvider):
-    """Web discovery provider backed by `ddgs` with shared global concurrency limits."""
+    """DuckDuckGo HTML search provider using HTTPX HTTP/1.1 with global concurrency control."""
 
     provider_name = ProviderName.DUCKDUCKGO
 
-    def __init__(self, max_retries: int = 1, backend: str = "duckduckgo") -> None:
+    def __init__(self, max_retries: int = 1, timeout_sec: float = 10.0) -> None:
         self.max_retries = max_retries
-        self.backend = backend
+        self.timeout_sec = timeout_sec
+        self._use_ipv6: bool | None = None
 
     def is_available(self) -> bool:
         return True
@@ -60,18 +159,43 @@ class DuckDuckGoProvider(BaseSearchProvider):
                 q = f"{q} ({site_filter})"
         return q
 
+    def _get_transport(self) -> httpx.HTTPTransport:
+        if self._use_ipv6 is None:
+            self._use_ipv6 = _prefer_ipv6_transport()
+        if self._use_ipv6:
+            return httpx.HTTPTransport(local_address="::")
+        return httpx.HTTPTransport()
+
     def _sync_ddgs_search(self, query: str, max_results: int, region: str) -> list[dict[str, Any]]:
+        """Execute a single HTTP/1.1 POST to DuckDuckGo HTML endpoint under global semaphore."""
+        timeout = httpx.Timeout(connect=5.0, read=self.timeout_sec, write=5.0, pool=5.0)
+        global _LAST_DDG_REQUEST_AT
         with _GLOBAL_DDG_SEMAPHORE:
-            with DDGS(timeout=8) as ddgs:
-                return list(
-                    ddgs.text(
-                        query,
-                        region=region,
-                        max_results=max_results,
-                        backend=self.backend,
+            elapsed = time.monotonic() - _LAST_DDG_REQUEST_AT
+            if _LAST_DDG_REQUEST_AT > 0 and elapsed < _MIN_DDG_REQUEST_INTERVAL_SEC:
+                time.sleep(_MIN_DDG_REQUEST_INTERVAL_SEC - elapsed)
+            try:
+                with httpx.Client(
+                    http2=False,
+                    transport=self._get_transport(),
+                    headers=_BROWSER_HEADERS,
+                    timeout=timeout,
+                    follow_redirects=True,
+                ) as client:
+                    resp = client.post(
+                        DDG_HTML_ENDPOINT,
+                        data={"q": query, "kl": region or "in-en"},
                     )
-                    or []
-                )
+            finally:
+                _LAST_DDG_REQUEST_AT = time.monotonic()
+
+        if resp.status_code == 202:
+            raise DDGChallengeError(202, "DuckDuckGo returned HTTP 202 challenge.")
+        if resp.status_code != 200:
+            raise DDGHttpStatusError(
+                resp.status_code, f"DuckDuckGo returned HTTP {resp.status_code}."
+            )
+        return parse_ddg_html(resp.text, max_results=max_results)
 
     async def search(
         self, request: SearchRequest
@@ -82,7 +206,7 @@ class DuckDuckGoProvider(BaseSearchProvider):
         last_err_type = SearchErrorType.SEARCH_NETWORK_FAILURE
         last_retryable = True
         attempts = 0
-        attempt_timeout = min(request.timeout_sec, 8.0)
+        attempt_timeout = min(request.timeout_sec, self.timeout_sec + 2.0)
 
         for attempt in range(self.max_retries + 1):
             attempts = attempt + 1
