@@ -1,0 +1,151 @@
+"""Application service layer connecting Streamlit/CLI to LangGraph and SQLite."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from hacklens.agents.theme_intelligence import ThemeIntelligenceEngine
+from hacklens.config import ExecutionBudget, Settings, get_settings
+from hacklens.graph.nodes import GraphRuntimeContext
+from hacklens.graph.workflow import build_hacklens_graph
+from hacklens.llm.groq_client import BudgetedGroqClient
+from hacklens.models.domain import ResearchRun, ResearchStatus, TeamProfile, ThemeDiscoveryPlan
+from hacklens.persistence.checkpointer import get_sqlite_checkpointer
+from hacklens.persistence.database import HackLensRepository
+
+logger = logging.getLogger(__name__)
+
+
+class ResearchService:
+    """High-level orchestration service for starting, resuming, and inspecting runs."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
+        self.settings.ensure_data_dirs()
+        self.repo = HackLensRepository(db_path=self.settings.hacklens_db_path)
+
+    def ensure_default_team(self) -> TeamProfile:
+        teams = self.repo.list_team_profiles()
+        if teams:
+            return teams[0]
+        default_team = TeamProfile()
+        self.repo.save_team_profile(default_team)
+        return default_team
+
+    def generate_theme_plan(
+        self,
+        theme: str,
+        description: str = "",
+        official_guidelines: str = "",
+        competition_profile: str = "general_india",
+        selected_sources: list[str] | None = None,
+        search_budget: int = 40,
+    ) -> ThemeDiscoveryPlan:
+        """Generate a FR-00 ThemeDiscoveryPlan for HITL review before large-scale discovery."""
+        llm = BudgetedGroqClient(settings=self.settings)
+        engine = ThemeIntelligenceEngine(llm_client=llm)
+        return engine.analyze_theme(
+            theme=theme,
+            description=description,
+            official_guidelines=official_guidelines,
+            competition_profile=competition_profile,
+            selected_sources=selected_sources,
+            search_budget=search_budget,
+        )
+
+    def start_research_run(
+        self,
+        query: str,
+        hackathon_theme: str = "",
+        hackathon_description: str = "",
+        official_guidelines: str = "",
+        requested_batch_size: int = 50,
+        competition_profile: str = "general_india",
+        selected_sources: list[str] | None = None,
+        team_id: str | None = None,
+        generate_hypotheses: bool = True,
+        budget: ExecutionBudget | None = None,
+        approved_theme_plan: ThemeDiscoveryPlan | None = None,
+    ) -> ResearchRun:
+        """Create and execute a full HackLens research run with SQLite checkpointing."""
+        self.ensure_default_team()
+        effective_theme = hackathon_theme.strip() or query.strip()
+        run = ResearchRun(
+            query=query or effective_theme,
+            hackathon_theme=effective_theme,
+            hackathon_description=hackathon_description,
+            official_guidelines=official_guidelines,
+            requested_batch_size=min(50, max(1, requested_batch_size)),
+            competition_profile=competition_profile,
+            selected_sources=selected_sources or ["sih", "mygov", "iit_nit", "unstop", "devfolio", "startup_corp"],
+            team_id=team_id,
+        )
+        self.repo.save_run(run)
+
+        budget = budget or ExecutionBudget()
+        ctx = GraphRuntimeContext(repo=self.repo, settings=self.settings, budget=budget)
+        checkpointer = get_sqlite_checkpointer(self.settings.hacklens_checkpoint_db_path)
+        graph = build_hacklens_graph(ctx, checkpointer=checkpointer)
+
+        initial_state: dict[str, Any] = {
+            "run_id": run.run_id,
+            "query": run.query,
+            "hackathon_theme": run.hackathon_theme,
+            "hackathon_description": run.hackathon_description,
+            "official_guidelines": run.official_guidelines,
+            "requested_batch_size": run.requested_batch_size,
+            "competition_profile": run.competition_profile,
+            "selected_sources": run.selected_sources,
+            "team_id": run.team_id,
+            "generate_hypotheses": generate_hypotheses,
+            "budget_dict": budget.model_dump(),
+        }
+        if approved_theme_plan is not None:
+            approved_theme_plan.run_id = run.run_id
+            initial_state["theme_plan_dict"] = approved_theme_plan.model_dump()
+        config: dict[str, Any] = {
+            "configurable": {"thread_id": run.run_id},
+            "max_concurrency": budget.max_concurrent_tasks,
+        }
+
+        try:
+            graph.invoke(initial_state, config=config)
+        except Exception as exc:
+            logger.exception("Research run %s failed: %s", run.run_id, exc)
+            self.repo.update_run_status(
+                run.run_id,
+                ResearchStatus.PARTIAL if self.repo.list_problems(run.run_id) else ResearchStatus.FAILED,
+                "error",
+                metrics=ctx.current_metrics(),
+                error_message=str(exc),
+            )
+        updated = self.repo.get_run(run.run_id)
+        return updated[0] if updated else run
+
+    def resume_run(self, run_id: str, budget: ExecutionBudget | None = None) -> ResearchRun | None:
+        """Resume an interrupted run from its LangGraph SQLite checkpoint."""
+        existing = self.repo.get_run(run_id)
+        if not existing:
+            return None
+        run, _ = existing
+        budget = budget or ExecutionBudget()
+        ctx = GraphRuntimeContext(repo=self.repo, settings=self.settings, budget=budget)
+        checkpointer = get_sqlite_checkpointer(self.settings.hacklens_checkpoint_db_path)
+        graph = build_hacklens_graph(ctx, checkpointer=checkpointer)
+        config: dict[str, Any] = {
+            "configurable": {"thread_id": run.run_id},
+            "max_concurrency": budget.max_concurrent_tasks,
+        }
+        try:
+            graph.invoke(None, config=config)
+        except Exception as exc:
+            logger.exception("Resume run %s failed: %s", run_id, exc)
+            self.repo.update_run_status(
+                run_id,
+                ResearchStatus.PARTIAL,
+                "resume_error",
+                error_message=str(exc),
+            )
+        updated = self.repo.get_run(run_id)
+        return updated[0] if updated else run

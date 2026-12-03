@@ -1,0 +1,39 @@
+[project]
+name = "hacklens-ai"
+version = "1.0.0"
+description = "HackLens AI — Autonomous hackathon intelligence, dynamic agent investigation, and validation platform."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=0.2.50",
+    "langgraph-checkpoint-sqlite>=2.0.0",
+    "langchain-core>=0.3.20",
+    "langchain-groq>=0.2.0",
+    "groq>=0.11.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "streamlit>=1.40.0",
+    "tavily-python>=0.5.0",
+    "httpx>=0.27.0",
+    "beautifulsoup4>=4.12.0",
+    "python-dotenv>=1.0.1",
+    "tenacity>=9.0.0",
+    "ddgs>=7.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hacklens"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

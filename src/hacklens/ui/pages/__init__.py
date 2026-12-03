@@ -1,0 +1,21 @@
+"""Streamlit pages package."""
+
+from hacklens.ui.pages import (
+    competitive_analysis,
+    dashboard,
+    discovery_studio,
+    investigation_monitor,
+    problem_explorer,
+    solution_validator,
+    team_profile,
+)
+
+__all__ = [
+    "competitive_analysis",
+    "dashboard",
+    "discovery_studio",
+    "investigation_monitor",
+    "problem_explorer",
+    "solution_validator",
+    "team_profile",
+]
