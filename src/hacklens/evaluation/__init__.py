@@ -1,5 +1,6 @@
 """Evaluation and evidence intelligence package."""
 
+from hacklens.evaluation.blueprint_pdf import export_blueprint_pdf
 from hacklens.evaluation.evidence_engine import EvidenceAssessment, assess_evidence, detect_contradictions
 from hacklens.evaluation.problem_scorer import score_problem_statement
 from hacklens.evaluation.ranker import build_final_evaluation, export_ranked_json, export_ranked_markdown
@@ -17,6 +18,7 @@ __all__ = [
     "assess_team_feasibility",
     "build_final_evaluation",
     "detect_contradictions",
+    "export_blueprint_pdf",
     "export_ranked_json",
     "export_ranked_markdown",
     "generate_solution_hypothesis",

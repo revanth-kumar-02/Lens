@@ -352,3 +352,98 @@ class RunMetrics(BaseModel):
     tasks_failed: int = 0
     replan_cycles_used: int = 0
     elapsed_seconds: float = 0.0
+
+
+# --- Section 11: Solution Blueprint Generator Models ---
+
+
+class ProblemUnderstanding(BaseModel):
+    problem_context: str = ""
+    stakeholders: list[str] = Field(default_factory=list)
+    root_causes: list[str] = Field(default_factory=list)
+    actual_requirements: list[str] = Field(default_factory=list)
+    constraints_and_assumptions: list[str] = Field(default_factory=list)
+
+
+class SolutionResearchSection(BaseModel):
+    existing_products: list[str] = Field(default_factory=list)
+    research_papers: list[str] = Field(default_factory=list)
+    open_source_projects: list[str] = Field(default_factory=list)
+    previous_implementations: list[str] = Field(default_factory=list)
+    limitations_and_opportunities: list[str] = Field(default_factory=list)
+    source_links: list[str] = Field(default_factory=list)
+
+
+class ProposedSolutionSection(BaseModel):
+    recommended_solution: str = ""
+    how_it_works: str = ""
+    core_features: list[str] = Field(default_factory=list)
+    key_components: list[str] = Field(default_factory=list)
+    suitability_rationale: str = ""
+    differentiation: str = ""
+
+
+class SystemArchitectureSection(BaseModel):
+    mermaid_diagram: str = ""
+    component_responsibilities: list[str] = Field(default_factory=list)
+    data_flow: str = ""
+    external_integrations: list[str] = Field(default_factory=list)
+    backend_frontend_interactions: str = ""
+    ai_ml_components: list[str] = Field(default_factory=list)
+
+
+class TechStackChoice(BaseModel):
+    category: str
+    technology: str
+    justification: str
+    responsibility: str
+    alternatives: list[str] = Field(default_factory=list)
+    constraints: str = ""
+
+
+class RoadmapPhase(BaseModel):
+    phase_number: int
+    phase_name: str
+    tasks: list[str] = Field(default_factory=list)
+    deliverables: list[str] = Field(default_factory=list)
+    dependencies: list[str] = Field(default_factory=list)
+    estimated_effort: str = ""
+    completion_criteria: str = ""
+
+
+class HackathonMVPStrategy(BaseModel):
+    minimum_viable_prototype: str = ""
+    essential_features: list[str] = Field(default_factory=list)
+    optional_features: list[str] = Field(default_factory=list)
+    future_improvements: list[str] = Field(default_factory=list)
+    do_not_attempt: list[str] = Field(default_factory=list)
+
+
+class RisksAndValidationSection(BaseModel):
+    technical_risks: list[str] = Field(default_factory=list)
+    data_availability_issues: list[str] = Field(default_factory=list)
+    api_dependencies: list[str] = Field(default_factory=list)
+    security_privacy_concerns: list[str] = Field(default_factory=list)
+    scalability_limitations: list[str] = Field(default_factory=list)
+    assumptions_to_validate: list[str] = Field(default_factory=list)
+    demonstration_plan: str = ""
+    testing_strategy: str = ""
+
+
+class SolutionBlueprint(BaseModel):
+    blueprint_id: str = Field(default_factory=lambda: new_id("bp"))
+    problem_id: str
+    run_id: str = ""
+    team_id: str = ""
+    team_adaptation_notes: str = ""
+    problem_understanding: ProblemUnderstanding = Field(default_factory=ProblemUnderstanding)
+    solution_research: SolutionResearchSection = Field(default_factory=SolutionResearchSection)
+    proposed_solution: ProposedSolutionSection = Field(default_factory=ProposedSolutionSection)
+    system_architecture: SystemArchitectureSection = Field(default_factory=SystemArchitectureSection)
+    technology_stack: list[TechStackChoice] = Field(default_factory=list)
+    database_and_api_design: str = ""
+    implementation_roadmap: list[RoadmapPhase] = Field(default_factory=list)
+    mvp_strategy: HackathonMVPStrategy = Field(default_factory=HackathonMVPStrategy)
+    risks_and_validation: RisksAndValidationSection = Field(default_factory=RisksAndValidationSection)
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)

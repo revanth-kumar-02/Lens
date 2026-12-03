@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from hacklens.agents.blueprint_generator import BlueprintGenerator
 from hacklens.agents.document_intelligence import DocumentIntelligenceEngine, UploadedFilePayload
 from hacklens.agents.theme_intelligence import ThemeIntelligenceEngine
 from hacklens.config import ExecutionBudget, Settings, get_settings
@@ -15,11 +16,13 @@ from hacklens.models.domain import (
     DocumentExtractionResult,
     ResearchRun,
     ResearchStatus,
+    SolutionBlueprint,
     TeamProfile,
     ThemeDiscoveryPlan,
 )
 from hacklens.persistence.checkpointer import get_sqlite_checkpointer
 from hacklens.persistence.database import HackLensRepository
+from hacklens.tools.search import SearchService
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +57,48 @@ class ResearchService:
             manual_name=manual_name,
             manual_theme=manual_theme,
         )
+
+    def generate_solution_blueprint(
+        self,
+        problem_id: str,
+        team_id: str | None = None,
+    ) -> SolutionBlueprint | None:
+        """Research a problem statement and generate a team-aware SolutionBlueprint."""
+        problem = self.repo.get_problem(problem_id)
+        if not problem:
+            return None
+        team = self.ensure_default_team()
+        if team_id:
+            teams = self.repo.list_team_profiles()
+            team = next((t for t in teams if t.team_id == team_id), team)
+        evidence = self.repo.list_evidence(problem_id=problem_id)
+        llm = BudgetedGroqClient(settings=self.settings)
+        search = SearchService(settings=self.settings)
+        gen = BlueprintGenerator(llm_client=llm, search_service=search)
+        bp = gen.generate(problem=problem, evidence_items=evidence, team=team)
+        self.repo.save_blueprint(bp)
+        return bp
+
+    def regenerate_blueprint_section(
+        self,
+        blueprint: SolutionBlueprint,
+        section_key: str,
+        team_id: str | None = None,
+    ) -> SolutionBlueprint | None:
+        """Regenerate a single section of an existing SolutionBlueprint."""
+        problem = self.repo.get_problem(blueprint.problem_id)
+        if not problem:
+            return None
+        team = self.ensure_default_team()
+        if team_id:
+            teams = self.repo.list_team_profiles()
+            team = next((t for t in teams if t.team_id == team_id), team)
+        evidence = self.repo.list_evidence(problem_id=blueprint.problem_id)
+        llm = BudgetedGroqClient(settings=self.settings)
+        gen = BlueprintGenerator(llm_client=llm)
+        updated = gen.regenerate_section(blueprint, section_key, problem, evidence, team)
+        self.repo.save_blueprint(updated)
+        return updated
 
     def generate_theme_plan(
         self,

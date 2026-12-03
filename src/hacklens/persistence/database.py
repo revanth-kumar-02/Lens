@@ -22,6 +22,7 @@ from hacklens.models.domain import (
     ResearchRun,
     ResearchStatus,
     RunMetrics,
+    SolutionBlueprint,
     SolutionProposal,
     SourceType,
     TeamProfile,
@@ -71,6 +72,15 @@ CREATE TABLE IF NOT EXISTS document_extractions (
     extraction_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     FOREIGN KEY (run_id) REFERENCES research_runs(run_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS solution_blueprints (
+    blueprint_id TEXT PRIMARY KEY,
+    problem_id TEXT NOT NULL UNIQUE,
+    run_id TEXT NOT NULL,
+    blueprint_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS problem_statements (
@@ -442,6 +452,38 @@ class HackLensRepository:
         if not row:
             return None
         return DocumentExtractionResult.model_validate_json(row["extraction_json"])
+
+    # --- Solution Blueprints (Section 11) ---
+    def save_blueprint(self, bp: SolutionBlueprint) -> None:
+        bp.updated_at = utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO solution_blueprints (
+                    blueprint_id, problem_id, run_id, blueprint_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(problem_id) DO UPDATE SET
+                    blueprint_json = excluded.blueprint_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    bp.blueprint_id,
+                    bp.problem_id,
+                    bp.run_id,
+                    bp.model_dump_json(),
+                    bp.created_at,
+                    bp.updated_at,
+                ),
+            )
+
+    def get_blueprint_by_problem(self, problem_id: str) -> SolutionBlueprint | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM solution_blueprints WHERE problem_id = ?", (problem_id,)
+            ).fetchone()
+        if not row:
+            return None
+        return SolutionBlueprint.model_validate_json(row["blueprint_json"])
 
     # --- Problem Statements ---
     def save_problems(self, problems: list[ProblemStatement]) -> None:

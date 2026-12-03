@@ -11,6 +11,7 @@ from hacklens.ui.pages import (
     discovery_studio,
     investigation_monitor,
     problem_explorer,
+    solution_blueprint,
     solution_validator,
     team_profile,
 )
@@ -47,17 +48,22 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
+    nav_options = [
+        "Intelligence Overview",
+        "Discovery Studio",
+        "Investigation Monitor",
+        "Problem Explorer",
+        "Solution Blueprint",
+        "Solution Validator",
+        "Team Profile",
+        "Competitive Analysis",
+    ]
+    default_nav = st.session_state.pop("nav_page", None)
+    default_idx = nav_options.index(default_nav) if default_nav in nav_options else 0
     page = st.radio(
         "Navigation",
-        options=[
-            "Intelligence Overview",
-            "Discovery Studio",
-            "Investigation Monitor",
-            "Problem Explorer",
-            "Solution Validator",
-            "Team Profile",
-            "Competitive Analysis",
-        ],
+        options=nav_options,
+        index=default_idx,
         label_visibility="collapsed",
     )
     st.divider()
@@ -73,6 +79,8 @@ elif page == "Investigation Monitor":
     investigation_monitor.render(service)
 elif page == "Problem Explorer":
     problem_explorer.render(service)
+elif page == "Solution Blueprint":
+    solution_blueprint.render(service)
 elif page == "Solution Validator":
     solution_validator.render(service)
 elif page == "Team Profile":

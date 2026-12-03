@@ -58,6 +58,11 @@ def render(service: ResearchService) -> None:
     st.write(prob.description)
     st.markdown(f"**Original Source:** [{prob.source_url}]({prob.source_url})")
 
+    if st.button("Generate Solution Blueprint", type="primary", key=f"bp_btn_{prob.problem_id}"):
+        st.session_state["blueprint_problem_id"] = prob.problem_id
+        st.session_state["nav_page"] = "Solution Blueprint"
+        st.rerun()
+
     if ev_obj:
         st.markdown(recommendation_badge(ev_obj.recommendation), unsafe_allow_html=True)
         c1, c2, c3, c4 = st.columns(4)
