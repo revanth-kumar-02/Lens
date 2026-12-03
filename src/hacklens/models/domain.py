@@ -130,14 +130,42 @@ class DocumentExtractionResult(BaseModel):
     created_at: str = Field(default_factory=utc_now_iso)
 
 
+class ThemeResolution(BaseModel):
+    """Structured separation of user intent, conversation references, and resolved theme."""
+
+    original_user_message: str
+    detected_intent: str = "unknown"  # explicit_theme | select_option | find_problems | correct_theme | clarify | unknown
+    uploaded_material_references: list[str] = Field(default_factory=list)
+    extracted_theme_options: list[str] = Field(default_factory=list)
+    selected_option_index: int | None = None
+    selected_theme: str | None = None
+    selection_method: str = "Unresolved"
+    selection_source: str = "Unresolved"
+    extraction_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    resolution_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    requires_clarification: bool = False
+    clarification_reason: str = ""
+
+
+class DomainValidationResult(BaseModel):
+    """Quality gate result for dynamically generated technical domains."""
+
+    passed: bool = True
+    issues: list[str] = Field(default_factory=list)
+    rejected_domains: list[str] = Field(default_factory=list)
+
+
 class TechnicalDomain(BaseModel):
     """Dynamically discovered technical domain derived from a hackathon theme."""
 
     domain_id: str = Field(default_factory=lambda: new_id("dom"))
     name: str
+    description: str = ""
     subdomains: list[str] = Field(default_factory=list)
+    technical_concepts: list[str] = Field(default_factory=list)
     keywords: list[str] = Field(default_factory=list)
     relevance_score: float = Field(default=0.75, ge=0.0, le=1.0)
+    confidence: float = Field(default=0.75, ge=0.0, le=1.0)
     search_priority: int = Field(default=2, ge=1, le=5)
     relevance_explanation: str = ""
     allocated_budget: int = Field(default=4, ge=1, le=50)
@@ -204,7 +232,9 @@ class ConversationSession(BaseModel):
     run_id: str | None = None
     messages: list[ConversationMessage] = Field(default_factory=list)
     uploaded_filenames: list[str] = Field(default_factory=list)
+    extracted_theme_options: list[str] = Field(default_factory=list)
     extracted_theme: str = ""
+    theme_resolution: dict[str, Any] = Field(default_factory=dict)
     theme_approval_status: str = "none"  # none | pending_confirmation | needs_clarification | approved
     research_status: str = "idle"
     current_graph_checkpoint: str = ""
@@ -497,7 +527,9 @@ class ConversationSession(BaseModel):
     run_id: str | None = None
     messages: list[ConversationMessage] = Field(default_factory=list)
     uploaded_filenames: list[str] = Field(default_factory=list)
+    extracted_theme_options: list[str] = Field(default_factory=list)
     extracted_theme: str = ""
+    theme_resolution: dict[str, Any] = Field(default_factory=dict)
     theme_approval_status: str = "none"  # none | pending_confirmation | needs_clarification | approved
     research_status: str = "idle"
     current_graph_checkpoint: str = ""

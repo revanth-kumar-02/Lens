@@ -5,12 +5,14 @@ from __future__ import annotations
 import streamlit as st
 
 from hacklens.agents.document_intelligence import UploadedFilePayload
+from hacklens.agents.theme_resolver import collect_theme_options
 from hacklens.config import ExecutionBudget
 from hacklens.models.domain import (
     ConversationMessage,
     ConversationSession,
     DocumentExtractionResult,
     ThemeDiscoveryPlan,
+    ThemeResolution,
 )
 from hacklens.services.research_service import ResearchService
 from hacklens.ui.components import recommendation_badge
@@ -173,19 +175,22 @@ def _handle_user_turn(
         service.repo.save_conversation(conv)
         return
 
-    # 4. Initial input or material upload -> Document Intelligence + Theme Interpretation
-    doc_res = None
+    # 4. Document Intelligence (do NOT pass raw conversational sentence as manual_theme)
+    doc_res: DocumentExtractionResult | None = None
     if attachments:
         with st.status("Analyzing uploaded competition materials (OCR / Vision / PDF)...", expanded=True) as s:
             doc_res = service.analyze_uploaded_materials(
                 files=list(attachments.values()),
-                manual_theme=user_text,
+                manual_theme="",
             )
             conv.doc_extraction = doc_res.model_dump()
             conv.uploaded_filenames.extend(attached_names)
+            new_opts = collect_theme_options(doc_res)
+            if new_opts:
+                conv.extracted_theme_options = new_opts
             s.update(label="Document extraction complete", state="complete")
 
-        if doc_res.needs_clarification:
+        if doc_res.needs_clarification and not conv.extracted_theme_options:
             conv.theme_approval_status = "needs_clarification"
             _append_msg(
                 conv,
@@ -195,20 +200,39 @@ def _handle_user_turn(
             )
             service.repo.save_conversation(conv)
             return
+    elif conv.doc_extraction:
+        doc_res = DocumentExtractionResult.model_validate(conv.doc_extraction)
 
-    effective_theme = (doc_res.official_theme if doc_res and doc_res.official_theme else user_text).strip()
-    if not effective_theme:
-        _append_msg(conv, "assistant", "Could you share the hackathon theme or upload a clearer competition poster?")
+    # 5. Structured Intent Classification & Theme Resolution
+    resolution: ThemeResolution = service.resolve_theme_from_message(
+        user_message=user_text,
+        doc_extraction=doc_res if attachments else None,
+        prior_options=conv.extracted_theme_options,
+        prior_selected_theme=conv.extracted_theme or None,
+        uploaded_filenames=conv.uploaded_filenames,
+    )
+    conv.theme_resolution = resolution.model_dump()
+    if resolution.extracted_theme_options:
+        conv.extracted_theme_options = resolution.extracted_theme_options
+
+    if resolution.requires_clarification or not resolution.selected_theme:
+        conv.theme_approval_status = "needs_clarification"
+        _append_msg(
+            conv,
+            "assistant",
+            resolution.clarification_reason or "Please specify the hackathon theme or upload a clearer poster.",
+        )
         service.repo.save_conversation(conv)
         return
 
-    with st.status("Interpreting theme & identifying dynamic technical domains...", expanded=False):
+    resolved_theme = resolution.selected_theme
+    with st.status("Interpreting resolved theme & validating technical domains...", expanded=False):
         plan = service.generate_theme_plan(
-            theme=effective_theme,
+            theme=resolved_theme,
             description="\n".join(doc_res.problem_descriptions[:2]) if doc_res else "",
             official_guidelines="\n".join(doc_res.important_constraints[:3]) if doc_res else "",
         )
-    conv.extracted_theme = effective_theme
+    conv.extracted_theme = resolved_theme
     conv.draft_theme_plan = plan.model_dump()
     conv.theme_approval_status = "pending_confirmation"
 
@@ -223,7 +247,8 @@ def _handle_user_turn(
     _append_msg(
         conv,
         "assistant",
-        f"I interpreted your hackathon focus as **{effective_theme}**.\n\n"
+        f"**SELECTED THEME:** {resolved_theme}  \n"
+        f"**Selection source:** {resolution.selection_source} · **Selection method:** {resolution.selection_method}\n\n"
         f"**Dynamically Identified Technical Domains:**\n{dom_list}\n\n"
         f"**Search Strategy:** {plan.search_strategy}{discrepancy_note}\n\n"
         "Click **Confirm & Start Discovery** below, or reply with any corrections.",

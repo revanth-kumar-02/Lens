@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from hacklens.llm.groq_client import BudgetedGroqClient
 from hacklens.models.domain import (
     DomainCoverageStat,
+    DomainValidationResult,
     ProblemStatement,
     TechnicalDomain,
     ThemeDiscoveryPlan,
@@ -33,9 +34,12 @@ _STOPWORDS = {
 
 class _LLMTechnicalDomain(BaseModel):
     name: str
+    description: str = ""
     subdomains: list[str]
+    technical_concepts: list[str] = Field(default_factory=list)
     keywords: list[str]
     relevance_score: float = Field(default=0.8, ge=0.1, le=1.0)
+    confidence: float = Field(default=0.8, ge=0.1, le=1.0)
     search_priority: int = Field(default=2, ge=1, le=5)
     relevance_explanation: str
 
@@ -75,54 +79,77 @@ class ThemeIntelligenceEngine:
         search_strategy = ""
 
         if self.llm_client and self.llm_client.is_configured:
-            try:
-                out = self.llm_client.invoke_structured(
-                    _LLMThemeAnalysis,
-                    system_prompt=(
-                        "You are HackLens AI's Theme Intelligence Engine. "
-                        "Given a hackathon theme, description, and optional guidelines, "
-                        "semantically interpret its objectives, technical concepts, and constraints. "
-                        "Independently discover the most relevant technical domains (do NOT use a fixed generic list; "
-                        "derive 3 to 7 domains proportional to theme complexity), expand each into subdomains "
-                        "and search keywords, and explain why each domain matters."
-                    ),
-                    user_prompt=(
-                        f"Hackathon Theme: {clean_theme}\n"
-                        f"Description: {description or 'Not provided'}\n"
-                        f"Official Guidelines: {official_guidelines or 'Not provided'}\n"
-                        f"Competition Profile: {competition_profile}\n"
-                        f"Target Sources: {', '.join(sources)}"
-                    ),
-                )
-                interpretation = ThemeInterpretation(
-                    theme=clean_theme,
-                    description=description,
-                    official_guidelines=official_guidelines,
-                    semantic_summary=out.semantic_summary,
-                    intended_objectives=out.intended_objectives,
-                    technical_concepts=out.technical_concepts,
-                    constraints=out.constraints,
-                    complexity_level=out.complexity_level,
-                )
-                for d in out.domains:
-                    domains.append(
+            corrective_note = ""
+            for attempt in range(2):
+                try:
+                    out = self.llm_client.invoke_structured(
+                        _LLMThemeAnalysis,
+                        system_prompt=(
+                            "You are HackLens AI's Theme Intelligence Engine. "
+                            "Given an EXACT resolved hackathon theme, description, and optional guidelines, "
+                            "semantically interpret its objectives, technical concepts, and constraints. "
+                            "Independently discover 3 to 6 distinct, non-overlapping technical domains "
+                            "(NEVER use a fixed generic list and NEVER combine random filler words). "
+                            "Each domain must include description, subdomains, technical_concepts, keywords, "
+                            "relevance_score, confidence, and relevance_explanation."
+                        ),
+                        user_prompt=(
+                            f"Selected Hackathon Theme: {clean_theme}\n"
+                            f"Description: {description or 'Not provided'}\n"
+                            f"Official Guidelines: {official_guidelines or 'Not provided'}\n"
+                            f"Competition Profile: {competition_profile}\n"
+                            f"Target Sources: {', '.join(sources)}"
+                            f"{corrective_note}"
+                        ),
+                    )
+                    cand_domains = [
                         TechnicalDomain(
                             name=d.name,
+                            description=d.description,
                             subdomains=d.subdomains,
+                            technical_concepts=d.technical_concepts,
                             keywords=d.keywords,
                             relevance_score=d.relevance_score,
+                            confidence=d.confidence,
                             search_priority=d.search_priority,
                             relevance_explanation=d.relevance_explanation,
                         )
+                        for d in out.domains
+                    ]
+                    val = self.validate_domains(clean_theme, cand_domains)
+                    if val.passed or attempt == 1:
+                        filtered = [d for d in cand_domains if d.name not in val.rejected_domains]
+                        if filtered:
+                            interpretation = ThemeInterpretation(
+                                theme=clean_theme,
+                                description=description,
+                                official_guidelines=official_guidelines,
+                                semantic_summary=out.semantic_summary,
+                                intended_objectives=out.intended_objectives,
+                                technical_concepts=out.technical_concepts,
+                                constraints=out.constraints,
+                                complexity_level=out.complexity_level,
+                            )
+                            domains = filtered
+                            search_strategy = out.search_strategy
+                            break
+                    corrective_note = (
+                        f"\n\nCORRECTION REQUIRED: Previous domains failed quality checks: {'; '.join(val.issues)}. "
+                        "Generate semantically distinct, theme-relevant domains."
                     )
-                search_strategy = out.search_strategy
-            except Exception as exc:
-                logger.warning("LLM theme analysis fallback triggered: %s", exc)
+                except Exception as exc:
+                    logger.warning("LLM theme analysis fallback triggered: %s", exc)
+                    break
 
         if not domains:
             interpretation, domains, search_strategy = self._synthesize_dynamic_theme_plan(
                 clean_theme, description, official_guidelines
             )
+
+        # Final deduplication & validation gate
+        final_val = self.validate_domains(clean_theme, domains)
+        if final_val.rejected_domains:
+            domains = [d for d in domains if d.name not in final_val.rejected_domains] or domains[:1]
 
         # Allocate discovery budgets & generate source-specific queries
         self._allocate_budgets_and_queries(domains, sources, search_budget)
@@ -196,29 +223,38 @@ class ThemeIntelligenceEngine:
         num_domains = min(6, max(3, (len(concepts) + 1) // 2))
         complexity = "broad" if num_domains >= 5 else ("moderate" if num_domains == 4 else "focused")
 
-        # Build distinct bigram/unigram domain anchors directly from the theme's concepts
+        # Build distinct technical domain facets directly from the theme's core concepts
+        facets = (
+            ("Architecture & Systems", "Core system design and scalable engineering"),
+            ("Data & Intelligence", "Data pipelines, modeling, and analytical inference"),
+            ("Field Deployment & Integration", "Real-world integration, UX, and edge constraints"),
+            ("Verification & Security", "Reliability, compliance, and validation"),
+            ("Optimization & Automation", "Workflow automation and performance tuning"),
+            ("Decision Support & Analytics", "Monitoring, metrics, and stakeholder tooling"),
+        )
         domains: list[TechnicalDomain] = []
         for idx in range(num_domains):
             anchor = concepts[idx % len(concepts)]
-            partner = concepts[(idx + 1) % len(concepts)] if len(concepts) > 1 else "Engineering"
-            dom_name = f"{anchor} & {partner} Systems" if anchor.lower() != partner.lower() else f"{anchor} Engineering"
+            facet_name, facet_desc = facets[idx % len(facets)]
+            dom_name = f"{anchor} — {facet_name}"
             subdomains = [
-                f"{anchor} Automation & Pipeline",
-                f"Applied {partner} Analytics",
-                f"{anchor}-Driven Field Deployment",
+                f"{anchor} {facet_name.split('&')[0].strip()}",
+                f"Applied {anchor} Workflows",
             ]
-            keywords = list(dict.fromkeys([anchor.lower(), partner.lower(), f"{anchor.lower()} {partner.lower()}"]))
+            keywords = list(dict.fromkeys([anchor.lower(), *(c.lower() for c in concepts[:2] if c.lower() != anchor.lower())]))
             rel_score = round(max(0.55, 0.92 - idx * 0.07), 2)
             domains.append(
                 TechnicalDomain(
                     name=dom_name,
+                    description=f"{facet_desc} applied to {theme}.",
                     subdomains=subdomains,
+                    technical_concepts=[anchor, *concepts[:2]],
                     keywords=keywords,
                     relevance_score=rel_score,
+                    confidence=0.72,
                     search_priority=min(5, 1 + idx // 2),
                     relevance_explanation=(
-                        f"Derived directly from theme concept '{anchor}' paired with '{partner}' "
-                        f"to cover practical hackathon problem statements in '{theme}'."
+                        f"Derived from core theme concept '{anchor}' covering {facet_desc.lower()}."
                     ),
                 )
             )
@@ -246,6 +282,50 @@ class ThemeIntelligenceEngine:
             "prioritizing official Indian hackathon portals first, followed by university/platform sources."
         )
         return interpretation, domains, strategy
+
+    @staticmethod
+    def validate_domains(theme: str, domains: list[TechnicalDomain]) -> DomainValidationResult:
+        """Validate domain distinctness, theme relevance, subdomains, and keyword quality."""
+        issues: list[str] = []
+        rejected: list[str] = []
+        seen_token_sets: list[set[str]] = []
+
+        for dom in domains:
+            tokens = {
+                t.lower()
+                for t in re.findall(r"[A-Za-z0-9]{2,}", dom.name)
+                if t.lower() not in _STOPWORDS
+            }
+            if not tokens:
+                issues.append(f"Domain '{dom.name}' contains only filler/stopwords.")
+                rejected.append(dom.name)
+                continue
+            if not dom.subdomains or not dom.keywords:
+                issues.append(f"Domain '{dom.name}' is missing subdomains or search keywords.")
+                rejected.append(dom.name)
+                continue
+            if dom.relevance_score < 0.35:
+                issues.append(f"Domain '{dom.name}' has low relevance ({dom.relevance_score}).")
+                rejected.append(dom.name)
+                continue
+
+            # Semantic distinctness check against already accepted domains
+            is_dup = False
+            for prev_tokens in seen_token_sets:
+                jaccard = len(tokens & prev_tokens) / max(1, len(tokens | prev_tokens))
+                if jaccard >= 0.70:
+                    issues.append(f"Domain '{dom.name}' is a near-duplicate of an existing domain.")
+                    rejected.append(dom.name)
+                    is_dup = True
+                    break
+            if not is_dup:
+                seen_token_sets.append(tokens)
+
+        return DomainValidationResult(
+            passed=len(issues) == 0,
+            issues=issues,
+            rejected_domains=rejected,
+        )
 
     @staticmethod
     def score_theme_relevance(

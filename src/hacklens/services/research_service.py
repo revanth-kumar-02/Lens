@@ -8,6 +8,7 @@ from typing import Any, Callable
 from hacklens.agents.blueprint_generator import BlueprintGenerator
 from hacklens.agents.document_intelligence import DocumentIntelligenceEngine, UploadedFilePayload
 from hacklens.agents.theme_intelligence import ThemeIntelligenceEngine
+from hacklens.agents.theme_resolver import ThemeResolver, collect_theme_options
 from hacklens.config import ExecutionBudget, Settings, get_settings
 from hacklens.graph.blueprint_graph import build_blueprint_graph
 from hacklens.graph.nodes import GraphRuntimeContext
@@ -20,6 +21,7 @@ from hacklens.models.domain import (
     SolutionBlueprint,
     TeamProfile,
     ThemeDiscoveryPlan,
+    ThemeResolution,
 )
 from hacklens.persistence.checkpointer import get_sqlite_checkpointer
 from hacklens.persistence.database import HackLensRepository
@@ -112,6 +114,27 @@ class ResearchService:
         self.repo.save_blueprint(updated)
         return updated
 
+    def resolve_theme_from_message(
+        self,
+        user_message: str,
+        doc_extraction: DocumentExtractionResult | None = None,
+        prior_options: list[str] | None = None,
+        prior_selected_theme: str | None = None,
+        uploaded_filenames: list[str] | None = None,
+    ) -> ThemeResolution:
+        """Resolve user intent, ordinal references, and exact hackathon theme."""
+        options = collect_theme_options(doc_extraction) if doc_extraction else list(prior_options or [])
+        ext_conf = doc_extraction.extraction_confidence if doc_extraction else 0.0
+        llm = BudgetedGroqClient(settings=self.settings)
+        resolver = ThemeResolver(llm_client=llm)
+        return resolver.resolve(
+            user_message=user_message,
+            extracted_options=options,
+            prior_selected_theme=prior_selected_theme,
+            uploaded_filenames=uploaded_filenames,
+            extraction_confidence=ext_conf,
+        )
+
     def generate_theme_plan(
         self,
         theme: str,
@@ -174,6 +197,8 @@ class ResearchService:
         initial_state: dict[str, Any] = {
             "run_id": run.run_id,
             "query": run.query,
+            "original_user_input": run.query,
+            "selected_theme": run.hackathon_theme,
             "hackathon_theme": run.hackathon_theme,
             "hackathon_description": run.hackathon_description,
             "official_guidelines": run.official_guidelines,
@@ -184,6 +209,9 @@ class ResearchService:
             "generate_hypotheses": generate_hypotheses,
             "budget_dict": budget.model_dump(),
         }
+        if document_extraction is not None:
+            initial_state["uploaded_document_content"] = document_extraction.model_dump()
+            initial_state["extracted_theme_options"] = collect_theme_options(document_extraction)
         if approved_theme_plan is not None:
             approved_theme_plan.run_id = run.run_id
             initial_state["theme_plan_dict"] = approved_theme_plan.model_dump()
@@ -275,6 +303,8 @@ class ResearchService:
         initial_state: dict[str, Any] = {
             "run_id": run.run_id,
             "query": run.query,
+            "original_user_input": run.query,
+            "selected_theme": run.hackathon_theme,
             "hackathon_theme": run.hackathon_theme,
             "hackathon_description": run.hackathon_description,
             "official_guidelines": run.official_guidelines,
@@ -285,6 +315,9 @@ class ResearchService:
             "generate_hypotheses": generate_hypotheses,
             "budget_dict": budget.model_dump(),
         }
+        if document_extraction is not None:
+            initial_state["uploaded_document_content"] = document_extraction.model_dump()
+            initial_state["extracted_theme_options"] = collect_theme_options(document_extraction)
         if approved_theme_plan is not None:
             approved_theme_plan.run_id = run.run_id
             initial_state["theme_plan_dict"] = approved_theme_plan.model_dump()

@@ -109,7 +109,11 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
             plan = ThemeDiscoveryPlan.model_validate(existing_dict)
             plan.run_id = run_id
         else:
-            theme = state.get("hackathon_theme") or state.get("query", "")
+            theme = (
+                state.get("selected_theme")
+                or state.get("hackathon_theme")
+                or state.get("query", "")
+            )
             plan = ctx.theme_engine.analyze_theme(
                 theme=theme,
                 description=state.get("hackathon_description", ""),
@@ -119,8 +123,13 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                 search_budget=ctx.budget.search_budget,
                 run_id=run_id,
             )
+        val_res = ctx.theme_engine.validate_domains(plan.interpretation.theme, plan.domains)
         ctx.repo.save_theme_plan(plan)
         return {
+            "selected_theme": plan.interpretation.theme,
+            "domain_analysis": [d.model_dump() for d in plan.domains],
+            "domain_validation": val_res.model_dump(),
+            "search_strategy": plan.search_strategy,
             "theme_plan_dict": plan.model_dump(),
             "current_stage": "interpret_theme",
         }

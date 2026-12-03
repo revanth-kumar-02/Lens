@@ -30,6 +30,10 @@ _DEADLINE_RE = re.compile(
     r"(?:deadline|submit by|last date|closing date|due)\s*[:\-]?\s*([A-Za-z0-9, /\-]{4,40})",
     re.IGNORECASE,
 )
+_NUMBERED_TRACK_RE = re.compile(
+    r"^\s*(?:track\s*)?(?:\d+[\.\):]|[-*])\s+([A-Za-z][A-Za-z0-9\s,&/\-]{4,80})$",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -126,7 +130,8 @@ class DocumentIntelligenceEngine:
             self._process_pdf_chunks(pdf_chunks, result)
 
         # 3. Evaluate clarity & whether clarification is required
-        if not result.official_theme and not manual_theme.strip():
+        has_any_theme = bool(result.official_theme or result.competition_tracks)
+        if not has_any_theme and not manual_theme.strip():
             result.needs_clarification = True
             result.clarification_prompt = (
                 "The uploaded materials did not clearly state an official hackathon theme. "
@@ -263,6 +268,11 @@ class DocumentIntelligenceEngine:
                     )
             for line in re.split(r"[\n\r]+|(?<=\.)\s+", txt):
                 low = line.lower()
+                tm = _NUMBERED_TRACK_RE.match(line)
+                if tm:
+                    track_val = tm.group(1).strip()
+                    if track_val not in result.competition_tracks:
+                        result.competition_tracks.append(track_val)
                 if "theme:" in low or "official theme" in low:
                     val = line.split(":", 1)[-1].strip()[:160]
                     if val and not result.official_theme:
@@ -305,7 +315,7 @@ class DocumentIntelligenceEngine:
                     )
 
         result.official_source_links = list(dict.fromkeys(all_links))[:10]
-        if result.official_theme:
+        if result.official_theme or result.competition_tracks:
             result.extraction_confidence = max(result.extraction_confidence, 0.72)
         elif pdf_chunks:
             result.extraction_confidence = max(result.extraction_confidence, 0.35)

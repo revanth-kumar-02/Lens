@@ -25,7 +25,16 @@ class HackLensState(TypedDict, total=False):
     generate_hypotheses: bool
     user_solutions: dict[str, list[dict[str, Any]]]
 
-    # FR-00 Theme Intelligence & Discovery Replanning
+    # FR-00 Theme Intelligence, Resolution & Discovery Replanning
+    conversation_messages: list[dict[str, Any]]
+    original_user_input: str
+    uploaded_document_content: dict[str, Any]
+    extracted_theme_options: list[str]
+    selected_theme: str
+    theme_resolution: dict[str, Any]
+    domain_analysis: list[dict[str, Any]]
+    domain_validation: dict[str, Any]
+    search_strategy: str
     theme_plan_dict: dict[str, Any]
     discovery_replan_cycle: int
     needs_discovery_replan: bool
