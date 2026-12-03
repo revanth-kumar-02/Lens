@@ -103,12 +103,44 @@ class ThemeDiscrepancy(BaseModel):
     resolution_status: str = "unresolved"  # unresolved | kept_manual | kept_document | custom
 
 
+class ThemeOption(BaseModel):
+    """Structured theme option extracted from a competition poster, screenshot, or PDF."""
+
+    option_number: int
+    exact_theme_title: str
+    theme_description: str = ""
+    supporting_text: str = ""
+    page_reference: str = "Page 1"
+    confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+
+
+class ExtractedCompetitionMaterial(BaseModel):
+    """Normalized extraction payload for any hackathon material (official or unofficial)."""
+
+    document_id: str = Field(default_factory=lambda: new_id("doc"))
+    document_type: str = "poster_image"  # poster_image | screenshot | pdf | brochure
+    extracted_text: str = ""
+    hackathon_name: str | None = None
+    organizer_name: str | None = None
+    theme_options: list[ThemeOption] = Field(default_factory=list)
+    competition_tracks: list[str] = Field(default_factory=list)
+    event_details: str = ""
+    submission_deadline: str | None = None
+    evaluation_criteria: list[str] = Field(default_factory=list)
+    extraction_method: str = "ocr"  # ocr | vision | pdf_text | hybrid
+    extraction_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    page_references: list[str] = Field(default_factory=list)
+    unresolved_fields: list[str] = Field(default_factory=list)
+
+
 class DocumentExtractionResult(BaseModel):
     """Structured output from AI document intelligence (OCR/Vision/PDF)."""
 
     extraction_id: str = Field(default_factory=lambda: new_id("doc"))
     run_id: str = ""
     materials: list[UploadedMaterial] = Field(default_factory=list)
+    structured_materials: list[ExtractedCompetitionMaterial] = Field(default_factory=list)
+    theme_options: list[ThemeOption] = Field(default_factory=list)
     hackathon_name: str | None = None
     organizer: str | None = None
     official_theme: str | None = None

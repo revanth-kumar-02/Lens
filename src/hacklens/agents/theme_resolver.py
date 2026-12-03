@@ -59,6 +59,10 @@ def collect_theme_options(doc: DocumentExtractionResult | None) -> list[str]:
     if doc is None:
         return []
     candidates: list[str] = []
+    for opt in sorted(doc.theme_options, key=lambda o: o.option_number):
+        clean = opt.exact_theme_title.strip()
+        if clean and clean not in candidates:
+            candidates.append(clean)
     for t in doc.competition_tracks:
         clean = t.strip()
         if clean and clean not in candidates:
@@ -171,6 +175,36 @@ class ThemeResolver:
                 resolution_confidence=0.95,
                 requires_clarification=False,
             )
+
+        # 1b. Check if user referred to one of the extracted options by name (e.g. "I want the digital privacy theme")
+        if options and msg:
+            msg_tokens = {t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", msg) if t.lower() not in {"theme", "want", "use", "the", "for", "select", "selected", "track", "option"}}
+            best_opt: str | None = None
+            best_idx: int | None = None
+            best_score = 0.0
+            for idx, opt in enumerate(options, start=1):
+                opt_tokens = {t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", opt)}
+                if not opt_tokens or not msg_tokens:
+                    continue
+                overlap = len(msg_tokens & opt_tokens) / len(msg_tokens)
+                if overlap >= 0.5 and overlap > best_score:
+                    best_score = overlap
+                    best_opt = opt
+                    best_idx = idx
+            if best_opt is not None:
+                return ThemeResolution(
+                    original_user_message=msg,
+                    detected_intent="select_option",
+                    uploaded_material_references=files,
+                    extracted_theme_options=options,
+                    selected_option_index=best_idx,
+                    selected_theme=best_opt,
+                    selection_method="Name match",
+                    selection_source="Uploaded poster" if files else "Conversation reference",
+                    extraction_confidence=extraction_confidence,
+                    resolution_confidence=0.90,
+                    requires_clarification=False,
+                )
 
         # 2. Check for follow-up instruction referencing an already selected theme
         if prior_selected_theme and any(m in low for m in _FOLLOWUP_INSTRUCTION_MARKERS):

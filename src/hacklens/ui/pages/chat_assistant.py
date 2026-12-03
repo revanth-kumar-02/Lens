@@ -237,17 +237,32 @@ def _handle_user_turn(
     conv.theme_approval_status = "pending_confirmation"
 
     dom_list = "\n".join(f"- **{d.name}** ({', '.join(d.subdomains[:2])})" for d in plan.domains)
+    extracted_themes_block = ""
+    if doc_res and doc_res.theme_options:
+        lines = [
+            f"**Theme {opt.option_number:02d}:** {opt.exact_theme_title}"
+            for opt in doc_res.theme_options
+        ]
+        extracted_themes_block = "I've identified the following themes in your uploaded material:\n\n" + "\n\n".join(lines) + "\n\n"
+    elif conv.extracted_theme_options and resolution.selection_source == "Uploaded poster":
+        lines = [
+            f"**Theme {idx:02d}:** {t}"
+            for idx, t in enumerate(conv.extracted_theme_options, start=1)
+        ]
+        extracted_themes_block = "I've identified the following themes in your uploaded material:\n\n" + "\n\n".join(lines) + "\n\n"
+
     discrepancy_note = ""
     if doc_res and doc_res.discrepancies:
-        discrepancy_note = "\n\n**Discrepancy detected:** " + "; ".join(
-            f"{d.field}: your text (`{d.manual_value}`) vs. document (`{d.document_value}`)"
+        discrepancy_note = "\n\n**Note:** " + "; ".join(
+            f"{d.field}: your text (`{d.manual_value}`) vs. uploaded material (`{d.document_value}`)"
             for d in doc_res.discrepancies
         )
 
     _append_msg(
         conv,
         "assistant",
-        f"**SELECTED THEME:** {resolved_theme}  \n"
+        f"{extracted_themes_block}"
+        f"**Selected Theme:** {resolved_theme}  \n"
         f"**Selection source:** {resolution.selection_source} · **Selection method:** {resolution.selection_method}\n\n"
         f"**Dynamically Identified Technical Domains:**\n{dom_list}\n\n"
         f"**Search Strategy:** {plan.search_strategy}{discrepancy_note}\n\n"
