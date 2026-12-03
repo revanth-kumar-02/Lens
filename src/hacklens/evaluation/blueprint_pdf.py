@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fpdf import FPDF
+from fpdf.fonts import FontFace
 
 from hacklens.models.domain import ProblemStatement, SolutionBlueprint, TeamProfile
 
@@ -195,7 +196,7 @@ def export_blueprint_pdf(
         pdf.set_font("Helvetica", size=8.5)
         with pdf.table(
             col_widths=(28, 30, 52, 45, 35),
-            headings_style=None,
+            headings_style=FontFace(emphasis="BOLD", color=(31, 27, 21), fill_color=(245, 237, 227)),
             text_align="LEFT",
             line_height=4.5,
         ) as table:
