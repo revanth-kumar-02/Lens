@@ -9,9 +9,9 @@
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/icons/hacklens.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/hacklens.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

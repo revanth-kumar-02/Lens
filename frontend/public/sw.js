@@ -1,5 +1,5 @@
-const CACHE_NAME = 'hacklens-shell-v1';
-const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/offline.html', '/icons/hacklens.svg'];
+const CACHE_NAME = 'hacklens-shell-v2';
+const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/offline.html', '/icons/hacklens.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
