@@ -32,8 +32,8 @@ export function WelcomeScreen() {
 
       <div className="hl-inner">
         <section className="relative z-10 flex flex-1 flex-col justify-between px-4">
-          {/* Centered welcome heading positioned comfortably above the horizon crest */}
-          <div className="flex flex-1 items-center justify-center pb-16 md:pb-32">
+          {/* Centered welcome heading positioned well above the horizon crest */}
+          <div className="flex flex-1 items-start justify-center pt-[16vh] md:pt-[11vh]">
             <motion.h1
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}

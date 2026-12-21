@@ -85,34 +85,36 @@ body,
   }
 
   .hl-horizon {
-    left: -18%;
-    right: -18%;
-    bottom: -220px;
-    height: 620px;
+    left: -28%;
+    right: -28%;
+    top: 41%;
+    bottom: auto;
+    height: 115vh;
   }
 }
 
 /* Atmospheric navy-to-indigo background for Screen 1 & 2 */
 .hl-atmo-bg {
   background:
-    radial-gradient(90% 42% at 50% 44%, rgba(72, 92, 188, 0.34) 0%, rgba(28, 36, 92, 0.24) 48%, rgba(7, 10, 24, 0) 80%),
-    linear-gradient(180deg, #070a18 0%, #0b0f26 32%, #131942 48%, #090c1d 68%, #070a18 100%);
+    radial-gradient(85% 48% at 50% 42%, rgba(88, 114, 240, 0.42) 0%, rgba(36, 48, 128, 0.34) 44%, rgba(6, 9, 24, 0) 78%),
+    linear-gradient(180deg, #060918 0%, #0b1132 28%, #151f58 43%, #080c20 64%, #060917 100%);
 }
 
-/* Earth-horizon illuminated arc unique to Screen 1 — extends cleanly past bottom with zero seam */
+/* Earth-horizon illuminated arc unique to Screen 1 — positioned via top so crest never clips at bottom */
 .hl-horizon {
   position: absolute;
-  left: -35%;
-  right: -35%;
-  bottom: -240px;
-  height: 580px;
-  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
-  border-top: 2px solid rgba(220, 232, 255, 0.85);
+  left: -38%;
+  right: -38%;
+  top: 48%;
+  height: 110vh;
+  border-radius: 50% 50% 0 0 / 260px 260px 0 0;
+  border-top: 2.5px solid rgba(235, 242, 255, 0.96);
   background:
-    radial-gradient(ellipse 52% 28% at 50% 0%, rgba(255, 255, 255, 0.42) 0%, rgba(132, 162, 255, 0.22) 22%, rgba(26, 36, 86, 0.45) 48%, #070a18 78%);
+    radial-gradient(ellipse 46% 18% at 50% 0%, rgba(255, 255, 255, 0.55) 0%, rgba(142, 174, 255, 0.28) 28%, rgba(22, 32, 82, 0.65) 56%, #060917 82%);
   box-shadow:
-    0 -10px 36px rgba(176, 200, 255, 0.45),
-    0 -36px 90px rgba(78, 102, 210, 0.38);
+    0 -8px 28px rgba(215, 228, 255, 0.62),
+    0 -28px 72px rgba(96, 124, 255, 0.52),
+    0 -64px 140px rgba(64, 78, 188, 0.36);
   pointer-events: none;
   z-index: 0;
   animation: hl-horizon-breathe 8s ease-in-out infinite;

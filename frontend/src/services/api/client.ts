@@ -3,11 +3,33 @@ export interface ApiModelOption {
   label: string;
 }
 
+export interface ApiHealth {
+  status: string;
+  has_groq: boolean;
+  has_tavily: boolean;
+}
+
+export interface ApiStats {
+  runs: number;
+  problems: number;
+  evidence: number;
+  evaluations: number;
+}
+
 export interface ApiConfig {
   models: ApiModelOption[];
   has_groq: boolean;
   has_tavily: boolean;
   competition_profiles: Array<{ id: string; name: string; description: string }>;
+}
+
+export interface ApiTeamProfile {
+  team_id: string;
+  name?: string;
+  skills?: string[];
+  preferred_domains?: string[];
+  hours_available?: number;
+  [key: string]: unknown;
 }
 
 export interface ApiRunSummary {
@@ -17,6 +39,7 @@ export interface ApiRunSummary {
     hackathon_theme: string;
     status: string;
     current_stage?: string;
+    error_message?: string | null;
     created_at?: string;
   };
   metrics?: Record<string, unknown> | null;
@@ -54,30 +77,70 @@ export interface ApiRunDetail extends ApiRunSummary {
   }>;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+interface RequestOptions extends RequestInit {
+  signal?: AbortSignal;
+}
+
+async function request<T>(path: string, init?: RequestOptions): Promise<T> {
   const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(body || `Request failed (${res.status})`);
+    throw new ApiError(res.status, body || `Request failed (${res.status})`);
   }
   return (await res.json()) as T;
 }
 
 export const hacklensApi = {
-  getConfig: () => request<ApiConfig>('/api/config'),
-  listRuns: () => request<ApiRunSummary[]>('/api/runs'),
-  createRun: (payload: { query: string; deep_research?: boolean; competition_profile?: string }) =>
+  getHealth: (signal?: AbortSignal) => request<ApiHealth>('/api/health', { signal }),
+  getStats: (signal?: AbortSignal) => request<ApiStats>('/api/stats', { signal }),
+  getConfig: (signal?: AbortSignal) => request<ApiConfig>('/api/config', { signal }),
+  getTeam: (signal?: AbortSignal) => request<ApiTeamProfile>('/api/team', { signal }),
+  updateTeam: (payload: ApiTeamProfile, signal?: AbortSignal) =>
+    request<ApiTeamProfile>('/api/team', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      signal,
+    }),
+  listRuns: (limit = 20, signal?: AbortSignal) =>
+    request<ApiRunSummary[]>(`/api/runs?limit=${encodeURIComponent(limit)}`, { signal }),
+  createRun: (
+    payload: {
+      query: string;
+      hackathon_theme?: string;
+      deep_research?: boolean;
+      competition_profile?: string;
+      requested_batch_size?: number;
+    },
+    signal?: AbortSignal,
+  ) =>
     request<{ run_id: string; status: string; query: string }>('/api/runs', {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal,
     }),
-  getRun: (runId: string) => request<ApiRunDetail>(`/api/runs/${encodeURIComponent(runId)}`),
-  askFollowUp: (runId: string, question: string) =>
+  resumeRun: (runId: string, signal?: AbortSignal) =>
+    request<{ run_id: string; status: string }>(`/api/runs/${encodeURIComponent(runId)}/resume`, {
+      method: 'POST',
+      signal,
+    }),
+  getRun: (runId: string, signal?: AbortSignal) =>
+    request<ApiRunDetail>(`/api/runs/${encodeURIComponent(runId)}`, { signal }),
+  askFollowUp: (runId: string, question: string, signal?: AbortSignal) =>
     request<{ run_id: string; answer: string }>(`/api/runs/${encodeURIComponent(runId)}/ask`, {
       method: 'POST',
       body: JSON.stringify({ question }),
+      signal,
     }),
 };
