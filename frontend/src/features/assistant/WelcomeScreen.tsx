@@ -20,7 +20,7 @@ export function WelcomeScreen() {
     <main className="hl-phone hl-atmo-bg">
       <div className="hl-horizon" aria-hidden="true" />
 
-      <div className="hl-inner">
+      <div className="relative z-20 w-full md:px-2 md:pt-1">
         <AppHeader
           models={MODEL_OPTIONS}
           selectedModel={model}
@@ -28,10 +28,12 @@ export function WelcomeScreen() {
           onHistoryClick={() => navigate('/runs/demo/execution')}
           onProfileClick={() => navigate('/runs/demo/results')}
         />
+      </div>
 
+      <div className="hl-inner">
         <section className="relative z-10 flex flex-1 flex-col justify-between px-4">
-          {/* Centered welcome heading aligned right over the horizon glow */}
-          <div className="flex flex-1 items-center justify-center pb-8">
+          {/* Centered welcome heading positioned comfortably above the horizon crest */}
+          <div className="flex flex-1 items-center justify-center pb-16 md:pb-32">
             <motion.h1
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
