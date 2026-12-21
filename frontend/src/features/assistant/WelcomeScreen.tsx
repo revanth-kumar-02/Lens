@@ -43,7 +43,7 @@ export function WelcomeScreen() {
           </div>
 
           {/* Two horizontally elongated suggested prompt pills */}
-          <div className="flex flex-col gap-2.5 pb-4 md:mx-auto md:w-full md:max-w-[560px]">
+          <div className="flex flex-col gap-2.5 pb-4 md:mx-auto md:w-full md:max-w-[615px]">
             {SUGGESTED_PROMPTS.map((item, idx) => (
               <motion.div
                 key={item}
@@ -61,7 +61,7 @@ export function WelcomeScreen() {
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-          className="md:mx-auto md:w-full md:max-w-[680px]"
+          className="md:mx-auto md:w-full md:max-w-[720px] md:pb-5"
         >
           <ChatComposer
             value={prompt}

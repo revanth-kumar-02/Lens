@@ -75,13 +75,20 @@ body,
 
 @media (min-width: 768px) {
   .hl-inner {
-    max-width: 780px;
-    padding-left: 24px;
-    padding-right: 24px;
+    max-width: 800px;
+    padding-left: 15px;
+    padding-right: 15px;
   }
 
   .hl-inner--wide {
     max-width: 960px;
+  }
+
+  .hl-horizon {
+    left: -18%;
+    right: -18%;
+    bottom: 12%;
+    height: 440px;
   }
 }
 

@@ -45,7 +45,7 @@ export function ChatComposer({
       className="relative z-20 px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-2"
     >
       <div className={`hl-composer-ring ${glow ? 'hl-composer-ring--glow' : ''}`}>
-        <div className="hl-composer-inner flex flex-col justify-between px-3.5 pb-2.5 pt-3.5">
+        <div className="hl-composer-inner flex flex-col justify-between px-3.5 pb-2.5 pt-3.5 md:min-h-[120px] md:px-4 md:pb-3 md:pt-4">
           <textarea
             rows={1}
             value={value}
@@ -53,7 +53,7 @@ export function ChatComposer({
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
             aria-label={placeholder}
-            className="min-h-[42px] w-full resize-none bg-transparent text-[15px] leading-snug text-[#f2f4f8] placeholder:text-[#7f879a] focus:outline-none"
+            className="min-h-[42px] w-full resize-none bg-transparent text-[15px] leading-snug text-[#f2f4f8] placeholder:text-[#7f879a] focus:outline-none md:min-h-[54px]"
           />
 
           <div className="mt-2 flex items-center justify-between gap-2">
