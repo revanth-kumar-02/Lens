@@ -11,3 +11,10 @@ data/
 dist/
 build/
 *.egg-info/
+
+# Frontend / Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+*.local

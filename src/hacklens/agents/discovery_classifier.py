@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from hacklens.models.domain import (
     CompetitionProblemStatement,
+    CompetitionVerificationStatus,
     RealWorldProblemOpportunity,
     SourceAuthenticityAssessment,
     SupportingResearchEvidence,
@@ -59,6 +60,10 @@ _ACADEMIC_HOSTS = (
     "semanticscholar.org",
     "pmc.ncbi.nlm.nih.gov",
     "pubmed.ncbi.nlm.nih.gov",
+    "mdpi.com",
+    "wiley.com",
+    "tandfonline.com",
+    "frontiersin.org",
 )
 
 _ACADEMIC_PDF_MARKERS = (
@@ -418,6 +423,52 @@ def _is_news_explainer_or_tutorial(url: str, title: str, combined_low: str) -> b
     return False
 
 
+_VENDOR_PRODUCT_HOSTS = (
+    "sherpa.ai",
+    "iterate.ai",
+    "gotrust.tech",
+    "ethyca.com",
+    "k2view.com",
+    "dataversity.net",
+    "truefoundry.com",
+    "strac.io",
+)
+
+
+def _is_non_challenge_profile_or_event(url: str, title: str, combined_low: str) -> tuple[bool, str]:
+    """Detect user profiles, university faculty/student pages, and non-technical MyGov events."""
+    host = (urlparse(url).netloc or "").lower()
+    path = (urlparse(url).path or "").lower()
+    if "devfolio.co" in host and path.startswith("/@"):
+        return True, f"Rejected Devfolio user profile page ({url})."
+    if any(seg in path for seg in ("/faculty/", "/students/", "/achievements", "/people/", "/staff/", "/profile/")):
+        return True, f"Rejected institutional profile/achievements page ({url})."
+    if "/ppc-" in path or "pariksha pe charcha" in combined_low:
+        return True, f"Rejected non-technical government event page ({url})."
+    if (".ac.in" in host or ".edu" in host) and any(
+        k in combined_low for k in ("faculty of ", "associate professor", "assistant professor", "student achievements")
+    ) and "hackathon" not in combined_low and "problem statement" not in combined_low:
+        return True, f"Rejected university faculty/student directory page ({url})."
+    return False, ""
+
+
+def _is_vendor_product_or_glossary(url: str, title: str, combined_low: str) -> tuple[bool, SupportingSourceType]:
+    """Detect glossary definitions and commercial vendor product pages -> SupportingResearchEvidence."""
+    host = (urlparse(url).netloc or "").lower()
+    path = (urlparse(url).path or "").lower()
+    title_low = title.lower()
+    if any(seg in path for seg in ("/glossary", "/ai-glossary")) or title_low.startswith("what is "):
+        return True, SupportingSourceType.GLOSSARY
+    if any(h in host for h in _VENDOR_PRODUCT_HOSTS):
+        return True, SupportingSourceType.EXISTING_PRODUCT
+    if any(
+        m in combined_low
+        for m in ("book a demo", "request a demo", "our platform", "enterprise solution", "pricing", "platform for privacy-preserving")
+    ):
+        return True, SupportingSourceType.EXISTING_PRODUCT
+    return False, SupportingSourceType.TECHNICAL_ARTICLE
+
+
 def _infer_supporting_source_type(url: str, title: str, text: str) -> SupportingSourceType:
     host = (urlparse(url).netloc or "").lower()
     low = f"{url} {title} {text[:500]}".lower()
@@ -425,6 +476,9 @@ def _infer_supporting_source_type(url: str, title: str, text: str) -> Supporting
         return SupportingSourceType.GITHUB_REPOSITORY
     if _is_academic_research_source(url, title, low):
         return SupportingSourceType.ACADEMIC_PAPER
+    is_vpg, vpg_type = _is_vendor_product_or_glossary(url, title, low)
+    if is_vpg:
+        return vpg_type
     if "devfolio.co/projects/" in url.lower() or "devpost.com/software/" in url.lower():
         return SupportingSourceType.PROJECT_SHOWCASE
     if any(k in low for k in ("report", "whitepaper", "survey", "benchmark")):
@@ -517,7 +571,7 @@ def _is_generic_announcement_without_ps(url: str, title: str, combined_low: str)
 
 
 def verify_competition_problem_statement(cps: CompetitionProblemStatement) -> CompetitionProblemStatement:
-    """Populate V4 verification fields and enforce publication tier & evidence checks."""
+    """Populate V4.1 structural verification, independent problem_quality, and publication tier."""
     tier = determine_publication_tier(cps.original_source_url)
     year = extract_competition_year(cps.original_source_url, cps.title, cps.description)
     cps.publication_tier = tier
@@ -535,14 +589,39 @@ def verify_competition_problem_statement(cps: CompetitionProblemStatement) -> Co
     else:
         cps.verification_status = VerificationStatus.UNVERIFIED
 
-    has_substance = len(cps.description.strip()) >= 35 and len(cps.title.strip()) >= 8
-    cps.verified_problem_statement = bool(
-        has_substance
-        and cps.original_source_url
-        and cps.competition_name
-        and cps.theme_relevance_score >= COMPETITION_RELEVANCE_THRESHOLD
-        and tier in ("official_organizer", "recognized_platform")
+    # Independent problem_quality (never boosted by source_authenticity)
+    desc_low = f"{cps.title} {cps.description}".lower()
+    desc_len = len(cps.description.strip())
+    len_score = 1.0 if desc_len >= 180 else (0.7 if desc_len >= 70 else (0.4 if desc_len >= 35 else 0.1))
+    detail_markers = (
+        "problem statement",
+        "objective",
+        "deliverable",
+        "evaluation",
+        "build ",
+        "develop ",
+        "design ",
+        "solution",
+        "offline",
+        "architecture",
+        "dataset",
+        "track",
+        "challenge",
     )
+    detail_hits = sum(1 for m in detail_markers if m in desc_low)
+    detail_score = min(1.0, detail_hits / 3.0)
+    cps.problem_quality = round(min(1.0, 0.55 * len_score + 0.45 * detail_score), 3)
+
+    has_min_substance = desc_len >= 35 and len(cps.title.strip()) >= 8
+    if not has_min_substance or cps.problem_quality < 0.25 or tier not in ("official_organizer", "recognized_platform"):
+        cps.competition_verification_status = CompetitionVerificationStatus.REQUIRES_HUMAN_REVIEW.value
+        cps.verified_problem_statement = False
+    elif cps.problem_quality >= 0.48 and (detail_hits >= 2 or "problem statement" in desc_low or "/ps" in cps.original_source_url.lower()):
+        cps.competition_verification_status = CompetitionVerificationStatus.VERIFIED_PROBLEM_STATEMENT.value
+        cps.verified_problem_statement = bool(cps.theme_relevance_score >= COMPETITION_RELEVANCE_THRESHOLD)
+    else:
+        cps.competition_verification_status = CompetitionVerificationStatus.VERIFIED_CHALLENGE_OR_TRACK.value
+        cps.verified_problem_statement = bool(cps.theme_relevance_score >= COMPETITION_RELEVANCE_THRESHOLD)
     return cps
 
 
@@ -634,18 +713,23 @@ def classify_discovery_record(
         reason = f"Rejected: generic competition portal/navigation page ({source_url})."
         return None, rel, auth, reason
 
+    is_non_chal, non_chal_reason = _is_non_challenge_profile_or_event(source_url, title, combined_low)
+    if is_non_chal:
+        return None, rel, auth, non_chal_reason
+
     if len(title.strip()) < 8 or len((description or extracted_text).strip()) < 20:
         reason = "Rejected: insufficient title or description content."
         return None, rel, auth, reason
 
-    # 1. Supporting research sources (academic papers/PDFs, GitHub repos, project showcases, tech blogs)
+    # 1. Supporting research sources (academic papers/PDFs, GitHub repos, showcases, vendor products, glossaries, blogs)
     is_showcase = "devfolio.co/projects/" in source_url.lower() or "devpost.com/software/" in source_url.lower()
     is_academic_or_repo = "github.com" in host or _is_academic_research_source(source_url, title, combined_low)
+    is_vpg, _ = _is_vendor_product_or_glossary(source_url, title, combined_low)
     is_blog_or_article = any(h in host for h in _RESEARCH_ARTICLE_HOSTS) or any(
         seg in path for seg in ("/blog", "/guides", "/glossary", "/tutorial", "/docs", "/article")
     )
 
-    if is_showcase or is_academic_or_repo or is_blog_or_article:
+    if is_showcase or is_academic_or_repo or is_vpg or is_blog_or_article:
         if rel.theme_relevance_score < RESEARCH_RELEVANCE_THRESHOLD:
             reason = (
                 f"Rejected research source: off-theme "
@@ -1016,14 +1100,27 @@ def compute_discovery_quality_metrics(
     year_dist: dict[str, int] = {}
     tier_dist: dict[str, int] = {}
     ver_dist: dict[str, int] = {}
+    comp_ver_dist: dict[str, int] = {}
     verified_cps = 0
+    verified_detailed_ps = 0
+    verified_challenge_track = 0
+    comp_human_review = 0
     for c in cps_list:
         yr = c.competition_year or "unknown"
         year_dist[yr] = year_dist.get(yr, 0) + 1
         tier_dist[c.publication_tier] = tier_dist.get(c.publication_tier, 0) + 1
         ver_dist[c.verification_status.value] = ver_dist.get(c.verification_status.value, 0) + 1
+        comp_ver_dist[c.competition_verification_status] = (
+            comp_ver_dist.get(c.competition_verification_status, 0) + 1
+        )
         if c.verified_problem_statement:
             verified_cps += 1
+        if c.competition_verification_status == CompetitionVerificationStatus.VERIFIED_PROBLEM_STATEMENT.value:
+            verified_detailed_ps += 1
+        elif c.competition_verification_status == CompetitionVerificationStatus.VERIFIED_CHALLENGE_OR_TRACK.value:
+            verified_challenge_track += 1
+        elif c.competition_verification_status == CompetitionVerificationStatus.REQUIRES_HUMAN_REVIEW.value:
+            comp_human_review += 1
 
     unique_competitions = sorted({c.competition_name for c in cps_list if c.competition_name})
     unique_organizers = sorted({c.organizer for c in cps_list if c.organizer})
@@ -1049,6 +1146,10 @@ def compute_discovery_quality_metrics(
         },
         "unique_competition_problem_statements": len(cps_list),
         "verified_competition_problem_statements": verified_cps,
+        "verified_detailed_problem_statements": verified_detailed_ps,
+        "verified_challenge_or_track_records": verified_challenge_track,
+        "competition_requires_human_review": comp_human_review,
+        "competition_verification_distribution": comp_ver_dist,
         "unique_competitions": unique_competitions,
         "unique_organizers": unique_organizers,
         "unique_real_world_opportunities": len(opp_list),

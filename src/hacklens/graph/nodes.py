@@ -484,6 +484,16 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
 
             if isinstance(classified, CompetitionProblemStatement):
                 comp_statements.append(classified.model_dump())
+                needs_hr = classified.competition_verification_status == "requires_human_review"
+                if needs_hr:
+                    review_queue.append(
+                        {
+                            "title": classified.title,
+                            "source_url": classified.original_source_url,
+                            "status": "competition_requires_human_review",
+                            "reason": f"Insufficient competition evidence (problem_quality={classified.problem_quality}).",
+                        }
+                    )
                 prob = ProblemStatement(
                     problem_id=classified.problem_id,
                     run_id=run_id,
@@ -497,7 +507,7 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
                     publication_date=classified.publication_date,
                     verification_status=classified.verification_status,
                     deduplication_key=dedup_key,
-                    screening_passed=True,
+                    screening_passed=not needs_hr,
                     screening_notes=classified.relevance_explanation,
                     theme_relevance_score=classified.theme_relevance_score,
                     matched_domains=classified.matched_domains,

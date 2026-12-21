@@ -1,0 +1,10 @@
+{
+  "name": "HackLens AI",
+  "short_name": "HackLens",
+  "description": "Autonomous hackathon intelligence and research assistant",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d14",
+  "theme_color": "#0b0d14",
+  "orientation": "portrait"
+}

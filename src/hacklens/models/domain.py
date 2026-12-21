@@ -385,6 +385,17 @@ class SupportingSourceType(str, Enum):
     GITHUB_REPOSITORY = "github_repository"
     RESEARCH_REPORT = "research_report"
     PROJECT_SHOWCASE = "project_showcase"
+    GLOSSARY = "glossary"
+    IMPLEMENTATION_REFERENCE = "implementation_reference"
+
+
+class CompetitionVerificationStatus(str, Enum):
+    VERIFIED_PROBLEM_STATEMENT = "verified_problem_statement"
+    VERIFIED_CHALLENGE_OR_TRACK = "verified_challenge_or_track"
+    ANNOUNCEMENT_ONLY = "announcement_only"
+    REGISTRATION_ONLY = "registration_only"
+    PROFILE_OR_INSTITUTIONAL = "profile_or_institutional"
+    REQUIRES_HUMAN_REVIEW = "requires_human_review"
 
 
 class SourceAuthenticityAssessment(BaseModel):
@@ -439,6 +450,8 @@ class CompetitionProblemStatement(BaseModel):
     supporting_evidence: list[str] = Field(default_factory=list)
     evidence_excerpts: list[str] = Field(default_factory=list)
     verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    competition_verification_status: str = CompetitionVerificationStatus.REQUIRES_HUMAN_REVIEW.value
+    problem_quality: float = Field(default=0.0, ge=0.0, le=1.0)
     verified_problem_statement: bool = False
     matched_domains: list[str] = Field(default_factory=list)
     direct_domain: str | None = None

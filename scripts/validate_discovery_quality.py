@@ -141,21 +141,22 @@ def main() -> None:
             },
             "discovery_quality_metrics": state.get("discovery_quality_metrics", {}),
             "provider_metrics": orch_metrics,
-            "sample_competition_problem_statements": [
+            "all_competition_problem_statements": [
                 {
                     "title": c.title,
                     "competition_name": c.competition_name,
-                    "organizer": c.organizer,
                     "publication_tier": c.publication_tier,
+                    "competition_verification_status": c.competition_verification_status,
+                    "problem_quality": c.problem_quality,
                     "competition_year": c.competition_year,
                     "verified": c.verified_problem_statement,
                     "url": c.original_source_url,
                     "relevance": c.theme_relevance_score,
                     "authenticity": c.source_authenticity.authenticity_score,
                 }
-                for c in cps_list[:10]
+                for c in cps_list
             ],
-            "sample_real_world_opportunities": [
+            "all_real_world_opportunities": [
                 {
                     "title": o.title,
                     "url": o.original_source_url,
@@ -163,7 +164,7 @@ def main() -> None:
                     "full_content_verified": o.full_content_verified,
                     "relevance": o.theme_relevance_score,
                 }
-                for o in opp_list[:5]
+                for o in opp_list
             ],
         }
         print(json.dumps(report, indent=2))
