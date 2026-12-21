@@ -8,11 +8,12 @@ import queue
 import threading
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from hacklens.agents.document_intelligence import UploadedFilePayload
 from hacklens.config import DEFAULT_COMPETITION_PROFILES, ExecutionBudget
 from hacklens.graph.nodes import GraphRuntimeContext
 from hacklens.graph.workflow import build_hacklens_graph
@@ -33,6 +34,7 @@ app.add_middleware(
 _service: ResearchService | None = None
 _run_queues: dict[str, list[queue.Queue[dict[str, Any]]]] = {}
 _run_last_event: dict[str, dict[str, Any]] = {}
+_run_cancel_flags: set[str] = set()
 _run_lock = threading.Lock()
 
 
@@ -246,6 +248,45 @@ def ask_follow_up(run_id: str, payload: FollowUpRequest) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Run not found")
     answer = svc.answer_research_question(run_id, payload.question)
     return {"run_id": run_id, "answer": answer}
+
+
+@app.post("/api/uploads/analyze")
+async def analyze_uploads(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    svc = get_service()
+    payloads: list[UploadedFilePayload] = []
+    for f in files:
+        content = await f.read()
+        payloads.append(
+            UploadedFilePayload(
+                filename=f.filename or "upload",
+                content_type=f.content_type or "application/octet-stream",
+                data=content,
+            )
+        )
+    result = svc.analyze_uploaded_materials(payloads)
+    return result.model_dump(mode="json")
+
+
+@app.post("/api/runs/{run_id}/cancel")
+def cancel_run(run_id: str) -> dict[str, Any]:
+    svc = get_service()
+    found = svc.repo.get_run(run_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="Run not found")
+    with _run_lock:
+        _run_cancel_flags.add(run_id)
+    svc.repo.update_run_status(run_id, ResearchStatus.CANCELLED, "cancelled")
+    _publish_event(run_id, {"type": "done", "status": ResearchStatus.CANCELLED.value, "run_id": run_id})
+    return {"run_id": run_id, "status": ResearchStatus.CANCELLED.value}
+
+
+@app.post("/api/problems/{problem_id}/blueprint")
+def create_blueprint(problem_id: str) -> dict[str, Any]:
+    svc = get_service()
+    bp = svc.generate_solution_blueprint(problem_id)
+    if not bp:
+        raise HTTPException(status_code=404, detail="Problem not found")
+    return bp.model_dump(mode="json")
 
 
 @app.get("/api/runs/{run_id}/events")

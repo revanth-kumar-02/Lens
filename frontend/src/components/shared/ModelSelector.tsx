@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Moon } from 'lucide-react';
-import type { ModelOption } from '../../features/fixtures/mockData';
+
+export interface ModelOption {
+  id: string;
+  label: string;
+}
 
 interface ModelSelectorProps {
   models: ModelOption[];

@@ -1,6 +1,5 @@
 import { ChevronLeft, History, User } from 'lucide-react';
-import { ModelSelector } from './ModelSelector';
-import type { ModelOption } from '../../features/fixtures/mockData';
+import { ModelSelector, type ModelOption } from './ModelSelector';
 
 interface AppHeaderProps {
   models: ModelOption[];

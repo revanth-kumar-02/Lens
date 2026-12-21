@@ -1,23 +1,45 @@
+import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { ResearchViewer } from '../features/artifacts/ResearchViewer';
 import { WelcomeScreen } from '../features/assistant/WelcomeScreen';
-import { ExecutionScreen } from '../features/execution/ExecutionScreen';
-import { HistoryScreen } from '../features/history/HistoryScreen';
-import { SavedScreen } from '../features/saved/SavedScreen';
-import { SettingsScreen } from '../features/settings/SettingsScreen';
+
+const ExecutionScreen = lazy(() =>
+  import('../features/execution/ExecutionScreen').then((m) => ({ default: m.ExecutionScreen })),
+);
+const ResearchViewer = lazy(() =>
+  import('../features/artifacts/ResearchViewer').then((m) => ({ default: m.ResearchViewer })),
+);
+const HistoryScreen = lazy(() =>
+  import('../features/history/HistoryScreen').then((m) => ({ default: m.HistoryScreen })),
+);
+const SavedScreen = lazy(() =>
+  import('../features/saved/SavedScreen').then((m) => ({ default: m.SavedScreen })),
+);
+const SettingsScreen = lazy(() =>
+  import('../features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })),
+);
+
+function RouteFallback() {
+  return (
+    <main className="hl-phone hl-exec-bg items-center justify-center">
+      <span className="text-[13.5px] text-[#8d96aa]">Loading...</span>
+    </main>
+  );
+}
 
 export function App() {
   return (
     <div className="hl-stage">
-      <Routes>
-        <Route path="/" element={<WelcomeScreen />} />
-        <Route path="/runs/:runId/execution" element={<ExecutionScreen />} />
-        <Route path="/runs/:runId/results" element={<ResearchViewer />} />
-        <Route path="/history" element={<HistoryScreen />} />
-        <Route path="/saved" element={<SavedScreen />} />
-        <Route path="/settings" element={<SettingsScreen />} />
-        <Route path="*" element={<WelcomeScreen />} />
-      </Routes>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<WelcomeScreen />} />
+          <Route path="/runs/:runId/execution" element={<ExecutionScreen />} />
+          <Route path="/runs/:runId/results" element={<ResearchViewer />} />
+          <Route path="/history" element={<HistoryScreen />} />
+          <Route path="/saved" element={<SavedScreen />} />
+          <Route path="/settings" element={<SettingsScreen />} />
+          <Route path="*" element={<WelcomeScreen />} />
+        </Routes>
+      </Suspense>
     </div>
   );
 }

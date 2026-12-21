@@ -1,5 +1,12 @@
 import { FileText, Globe } from 'lucide-react';
-import type { ArtifactItem } from '../fixtures/mockData';
+
+export interface ArtifactItem {
+  id: string;
+  kind: 'web' | 'document';
+  title: string;
+  subtitle: string;
+  route: string;
+}
 
 interface ArtifactCardProps {
   artifact: ArtifactItem;
