@@ -4,7 +4,15 @@
   "description": "Autonomous hackathon intelligence and research assistant",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0d14",
-  "theme_color": "#0b0d14",
-  "orientation": "portrait"
+  "background_color": "#060917",
+  "theme_color": "#060917",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/hacklens.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }
