@@ -1,19 +1,63 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AppHeader } from '../../components/shared/AppHeader';
 import { ChatComposer } from '../../components/shared/ChatComposer';
-import { MODEL_OPTIONS, SUGGESTED_PROMPTS } from '../fixtures/mockData';
+import { hacklensApi } from '../../services/api/client';
 import { SuggestedPrompt } from './SuggestedPrompt';
+
+const HACKLENS_SUGGESTIONS = [
+  'Find innovative AI-powered healthcare problem statements from Indian hackathons',
+  'Discover high-impact climate & agri-tech challenges for a 36-hour hackathon',
+];
 
 export function WelcomeScreen() {
   const navigate = useNavigate();
-  const [model, setModel] = useState(MODEL_OPTIONS[0].id);
+  const [model, setModel] = useState('');
   const [prompt, setPrompt] = useState('');
   const [deepResearch, setDeepResearch] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const configQuery = useQuery({
+    queryKey: ['config'],
+    queryFn: ({ signal }) => hacklensApi.getConfig(signal),
+  });
+
+  const models = configQuery.data?.models ?? [{ id: 'default', label: 'Loading...' }];
+
+  useEffect(() => {
+    if (!model && configQuery.data?.models.length) {
+      setModel(configQuery.data.models[0].id);
+    }
+  }, [model, configQuery.data]);
+
+  const createRunMutation = useMutation({
+    mutationFn: (text: string) =>
+      hacklensApi.createRun({
+        query: text,
+        deep_research: deepResearch,
+        competition_profile: 'general_india',
+      }),
+    onSuccess: (res) => {
+      setErrorMessage(null);
+      setPrompt('');
+      localStorage.setItem('hacklens_last_run_id', res.run_id);
+      navigate(`/runs/${res.run_id}/execution`);
+    },
+    onError: (err) => {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to start research run.');
+    },
+  });
 
   const handleSubmit = (text: string) => {
-    navigate('/runs/demo/execution', { state: { prompt: text, deepResearch, model } });
+    if (createRunMutation.isPending) return;
+    setErrorMessage(null);
+    createRunMutation.mutate(text);
+  };
+
+  const handleHistoryClick = () => {
+    navigate('/history');
   };
 
   return (
@@ -22,11 +66,11 @@ export function WelcomeScreen() {
 
       <div className="relative z-20 w-full md:px-2 md:pt-1">
         <AppHeader
-          models={MODEL_OPTIONS}
-          selectedModel={model}
+          models={models}
+          selectedModel={model || models[0].id}
           onModelChange={setModel}
-          onHistoryClick={() => navigate('/runs/demo/execution')}
-          onProfileClick={() => navigate('/runs/demo/results')}
+          onHistoryClick={handleHistoryClick}
+          onProfileClick={() => navigate('/settings')}
         />
       </div>
 
@@ -46,7 +90,7 @@ export function WelcomeScreen() {
 
           {/* Two horizontally elongated suggested prompt pills */}
           <div className="flex flex-col gap-2.5 pb-4 md:mx-auto md:w-full md:max-w-[615px]">
-            {SUGGESTED_PROMPTS.map((item, idx) => (
+            {HACKLENS_SUGGESTIONS.map((item, idx) => (
               <motion.div
                 key={item}
                 initial={{ opacity: 0, y: 10 }}
@@ -56,6 +100,12 @@ export function WelcomeScreen() {
                 <SuggestedPrompt text={item} onSelect={handleSubmit} />
               </motion.div>
             ))}
+
+            {errorMessage && (
+              <p role="alert" className="text-center text-[12.5px] text-[#f29b88]">
+                {errorMessage}
+              </p>
+            )}
           </div>
         </section>
 
@@ -69,6 +119,7 @@ export function WelcomeScreen() {
             value={prompt}
             onChange={setPrompt}
             onSubmit={handleSubmit}
+            placeholder={createRunMutation.isPending ? 'Starting research run...' : 'Ask anything...'}
             showDeepResearch
             deepResearch={deepResearch}
             onToggleDeepResearch={() => setDeepResearch((prev) => !prev)}

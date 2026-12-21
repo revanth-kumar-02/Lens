@@ -1,8 +1,14 @@
 import { Code2, Lightbulb } from 'lucide-react';
-import type { ExecutionActivity } from '../fixtures/mockData';
+
+export interface ActivityChip {
+  id: string;
+  kind: 'file' | 'command';
+  label: string;
+  detail: string;
+}
 
 interface AgentActivityProps {
-  activity: ExecutionActivity;
+  activity: ActivityChip;
 }
 
 export function AgentActivity({ activity }: AgentActivityProps) {

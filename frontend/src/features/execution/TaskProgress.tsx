@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import { CheckCheck, ChevronDown } from 'lucide-react';
-import type { ExecutionTask } from '../fixtures/mockData';
+
+export interface TaskRowItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  details: string;
+}
 
 interface TaskProgressProps {
-  task: ExecutionTask;
+  task: TaskRowItem;
 }
 
 export function TaskProgress({ task }: TaskProgressProps) {
@@ -20,7 +26,7 @@ export function TaskProgress({ task }: TaskProgressProps) {
         <span className="flex min-w-0 items-center gap-2.5">
           <CheckCheck
             className={`h-4 w-4 shrink-0 ${
-              task.completed ? 'text-[#c9d2e4]' : 'text-[#6c758a]'
+              task.completed ? 'text-[#5fd3a0]' : 'text-[#6c758a]'
             }`}
             strokeWidth={1.85}
           />
