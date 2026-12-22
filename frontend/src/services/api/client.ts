@@ -5,19 +5,21 @@ export interface ApiModelOption {
 
 export interface ApiHealth {
   status: string;
+  has_openrouter?: boolean;
   has_groq: boolean;
   has_tavily: boolean;
 }
 
 export interface ApiStats {
-  runs: number;
-  problems: number;
-  evidence: number;
-  evaluations: number;
+  total_runs: number;
+  total_problems: number;
+  total_evaluated: number;
+  shortlisted: number;
 }
 
 export interface ApiConfig {
   models: ApiModelOption[];
+  has_openrouter?: boolean;
   has_groq: boolean;
   has_tavily: boolean;
   competition_profiles: Array<{ id: string; name: string; description: string }>;

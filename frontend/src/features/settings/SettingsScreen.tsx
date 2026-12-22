@@ -74,6 +74,7 @@ export function SettingsScreen() {
               </div>
             ) : (
               <div className="mt-2.5 flex flex-col gap-1.5 text-[12.5px] text-[#b2bacb]">
+                <div>OpenRouter: {configQuery.data?.has_openrouter ? 'Connected' : 'Not configured'}</div>
                 <div>Groq LLM: {configQuery.data?.has_groq ? 'Connected' : 'Not configured'}</div>
                 <div>Tavily Search: {configQuery.data?.has_tavily ? 'Connected' : 'Not configured'}</div>
                 <div>
@@ -81,8 +82,8 @@ export function SettingsScreen() {
                 </div>
                 {statsQuery.data && (
                   <div className="pt-1 text-[#929bb0]">
-                    {statsQuery.data.runs} runs · {statsQuery.data.problems} problems ·{' '}
-                    {statsQuery.data.evidence} evidence items
+                    {statsQuery.data.total_runs} runs · {statsQuery.data.total_problems} problems ·{' '}
+                    {statsQuery.data.total_evaluated} evaluated · {statsQuery.data.shortlisted} shortlisted
                   </div>
                 )}
               </div>
