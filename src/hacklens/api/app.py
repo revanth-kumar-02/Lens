@@ -124,13 +124,19 @@ def update_team(payload: TeamProfile) -> dict[str, Any]:
     return payload.model_dump(mode="json")
 
 
+def _serialize_run(run: ResearchRun) -> dict[str, Any]:
+    data = run.model_dump(mode="json")
+    data["status"] = run.research_status.value
+    return data
+
+
 @app.get("/api/runs")
 def list_runs(limit: int = 20) -> list[dict[str, Any]]:
     svc = get_service()
     rows = svc.repo.list_runs(limit=limit)
     return [
         {
-            "run": run.model_dump(mode="json"),
+            "run": _serialize_run(run),
             "metrics": metrics.model_dump(mode="json") if metrics else None,
         }
         for run, metrics in rows
@@ -190,7 +196,7 @@ def create_run(payload: CreateRunRequest) -> dict[str, Any]:
                             },
                         )
             updated = svc.repo.get_run(run.run_id)
-            final_status = updated[0].status.value if updated else ResearchStatus.COMPLETED.value
+            final_status = updated[0].research_status.value if updated else ResearchStatus.COMPLETED.value
             _publish_event(
                 run.run_id,
                 {"type": "done", "status": final_status, "run_id": run.run_id},
@@ -206,7 +212,7 @@ def create_run(payload: CreateRunRequest) -> dict[str, Any]:
             _publish_event(run.run_id, {"type": "error", "run_id": run.run_id, "message": str(exc)})
 
     threading.Thread(target=_worker, daemon=True).start()
-    return {"run_id": run.run_id, "status": run.status.value, "query": run.query}
+    return {"run_id": run.run_id, "status": run.research_status.value, "query": run.query}
 
 
 @app.post("/api/runs/{run_id}/resume")
@@ -220,7 +226,7 @@ def resume_run(run_id: str) -> dict[str, Any]:
         _publish_event(run_id, {"type": "status", "status": "running", "stage": "resuming", "run_id": run_id})
         try:
             updated = svc.resume_run(run_id)
-            final_status = updated.status.value if updated else ResearchStatus.FAILED.value
+            final_status = updated.research_status.value if updated else ResearchStatus.FAILED.value
             _publish_event(run_id, {"type": "done", "status": final_status, "run_id": run_id})
         except Exception as exc:
             _publish_event(run_id, {"type": "error", "run_id": run_id, "message": str(exc)})
@@ -241,7 +247,7 @@ def get_run(run_id: str) -> dict[str, Any]:
     evidence = svc.repo.list_evidence(run_id=run_id)
     evaluations = svc.repo.list_evaluations(run_id)
     return {
-        "run": run.model_dump(mode="json"),
+        "run": _serialize_run(run),
         "metrics": metrics.model_dump(mode="json") if metrics else None,
         "problems": [p.model_dump(mode="json") for p in problems],
         "tasks": [t.model_dump(mode="json") for t in tasks],
