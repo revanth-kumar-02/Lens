@@ -111,6 +111,17 @@ class Settings(BaseSettings):
     )
 
     groq_api_key: str = Field(default="", alias="GROQ_API_KEY")
+    openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
+    openrouter_api_key_2: str = Field(default="", alias="OPENROUTER_API_KEY_2")
+    openrouter_base_url: str = Field(
+        default="https://openrouter.ai/api/v1", alias="OPENROUTER_BASE_URL"
+    )
+    openrouter_model: str = Field(
+        default="nvidia/nemotron-3-ultra-550b-a55b:free", alias="OPENROUTER_MODEL"
+    )
+    openrouter_fast_model: str = Field(
+        default="nvidia/nemotron-3.5-lightning:free", alias="OPENROUTER_FAST_MODEL"
+    )
     tavily_api_key: str = Field(default="", alias="TAVILY_API_KEY")
     hacklens_llm_model: str = Field(
         default="openai/gpt-oss-120b", alias="HACKLENS_LLM_MODEL"
@@ -138,6 +149,20 @@ class Settings(BaseSettings):
     @property
     def has_groq(self) -> bool:
         return bool(self.groq_api_key.strip())
+
+    @property
+    def openrouter_api_keys(self) -> list[str]:
+        keys: list[str] = []
+        for raw in (self.openrouter_api_key, self.openrouter_api_key_2):
+            for part in raw.split(","):
+                cleaned = part.strip()
+                if cleaned and cleaned not in keys:
+                    keys.append(cleaned)
+        return keys
+
+    @property
+    def has_openrouter(self) -> bool:
+        return bool(self.openrouter_api_keys)
 
     @property
     def has_tavily(self) -> bool:

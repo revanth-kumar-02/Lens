@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from hacklens.agents.document_intelligence import UploadedFilePayload
 from hacklens.config import DEFAULT_COMPETITION_PROFILES, ExecutionBudget
+from hacklens.llm.groq_client import OPENROUTER_CATALOG
 from hacklens.graph.nodes import GraphRuntimeContext
 from hacklens.graph.workflow import build_hacklens_graph
 from hacklens.models.domain import ResearchRun, ResearchStatus, TeamProfile
@@ -73,6 +74,7 @@ def health() -> dict[str, Any]:
     svc = get_service()
     return {
         "status": "ok",
+        "has_openrouter": svc.settings.has_openrouter,
         "has_groq": svc.settings.has_groq,
         "has_tavily": svc.settings.has_tavily,
     }
@@ -87,11 +89,19 @@ def get_stats() -> dict[str, int]:
 @app.get("/api/config")
 def get_config() -> dict[str, Any]:
     svc = get_service()
+    models: list[dict[str, str]] = []
+    if svc.settings.has_openrouter:
+        models.extend(OPENROUTER_CATALOG)
+    if svc.settings.has_groq or not models:
+        models.append(
+            {"id": svc.settings.hacklens_llm_model, "label": svc.settings.hacklens_llm_model.split("/")[-1]}
+        )
+        models.append(
+            {"id": svc.settings.hacklens_fast_model, "label": svc.settings.hacklens_fast_model.split("/")[-1]}
+        )
     return {
-        "models": [
-            {"id": svc.settings.hacklens_llm_model, "label": svc.settings.hacklens_llm_model.split("/")[-1]},
-            {"id": svc.settings.hacklens_fast_model, "label": svc.settings.hacklens_fast_model.split("/")[-1]},
-        ],
+        "models": models,
+        "has_openrouter": svc.settings.has_openrouter,
         "has_groq": svc.settings.has_groq,
         "has_tavily": svc.settings.has_tavily,
         "competition_profiles": [
