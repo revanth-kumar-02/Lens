@@ -16,6 +16,13 @@ from hacklens.agents.discovery_classifier import (
     is_provisional_opportunity_candidate,
     link_research_evidence,
 )
+from hacklens.agents.discovery_quality import (
+    check_deterministic_noise,
+    clean_content_text,
+    clean_title,
+    compute_content_hash,
+    normalize_url,
+)
 from hacklens.agents.discovery_scheduler import (
     build_3d_query_pool,
     select_next_adaptive_batch,
@@ -370,10 +377,28 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
         stage_b_fetches = 0
 
         for raw in state.get("raw_records", []):
-            title = sanitize_untrusted_text(raw.get("title", ""), max_chars=220)
-            desc = sanitize_untrusted_text(raw.get("description", ""), max_chars=2000)
+            raw_title = sanitize_untrusted_text(raw.get("title", ""), max_chars=220)
+            raw_desc = sanitize_untrusted_text(raw.get("description", ""), max_chars=2000)
             url = str(raw.get("source_url", "")).strip()
+            norm_url = normalize_url(url) or url
+            desc = clean_content_text(raw_desc)
+            title = clean_title(raw_title, desc, norm_url)
             if not title or not url:
+                continue
+            noise_reason = check_deterministic_noise(norm_url, raw_title, raw_desc, desc)
+            if noise_reason:
+                rejected.append(
+                    {
+                        "title": title,
+                        "source_url": norm_url,
+                        "competition": str(raw.get("competition", "Indian Hackathon")).strip(),
+                        "theme_relevance_score": 0.0,
+                        "confidence": 0.92,
+                        "is_official_source": False,
+                        "discovered_under_domain": str(raw.get("discovered_under_domain", "")),
+                        "reason": f"Deterministically rejected: {noise_reason}.",
+                    }
+                )
                 continue
             comp = str(raw.get("competition", "Indian Hackathon")).strip()
             organizer = str(raw.get("organizer", "Unknown Organizer"))
@@ -554,21 +579,23 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
     def deduplicate_records(state: HackLensState) -> dict[str, Any]:
         run_id = state["run_id"]
         target_batch = min(50, max(1, int(state.get("requested_batch_size", 50))))
-        seen_urls: set[str] = set()
-        by_key: dict[str, ProblemStatement] = {}
+        seen_url_hash: set[tuple[str, str]] = set()
+        deduped: list[ProblemStatement] = []
+        strict_dupes = 0
 
         for p_dict in state.get("problems", []):
             p = ProblemStatement.model_validate(p_dict)
-            if p.source_url in seen_urls:
+            norm_url = normalize_url(p.source_url) or p.source_url
+            content_hash = compute_content_hash(clean_content_text(p.description))
+            key = (norm_url, content_hash)
+            if key in seen_url_hash:
+                strict_dupes += 1
                 continue
-            seen_urls.add(p.source_url)
-            existing = by_key.get(p.deduplication_key)
-            if existing is None:
-                by_key[p.deduplication_key] = p
-            elif p.is_official_source and not existing.is_official_source:
-                by_key[p.deduplication_key] = p
+            seen_url_hash.add(key)
+            p.source_url = norm_url
+            deduped.append(p)
 
-        deduped = list(by_key.values())[:target_batch]
+        deduped = deduped[:target_batch]
         ctx.repo.save_problems(deduped)
 
         dedup_cps, rem_cps = deduplicate_semantic_records(
@@ -606,7 +633,9 @@ def make_nodes(ctx: GraphRuntimeContext) -> dict[str, Any]:
         passed_count = 0
         for p_dict in state.get("problems", []):
             p = ProblemStatement.model_validate(p_dict)
-            if len(p.title.strip()) < 8 or len(p.description.strip()) < 20:
+            if p.record_category == "rejected":
+                p.screening_passed = False
+            elif len(p.title.strip()) < 8 or len(p.description.strip()) < 20:
                 p.screening_passed = False
                 p.screening_notes = "Insufficient problem description for deep investigation."
             elif plan is not None and p.theme_relevance_score < 0.12:
